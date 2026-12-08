@@ -1,0 +1,17 @@
+[toolchain]
+anchor_version = "1.2.2"
+solana_version = "4.1.2"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+clout_predictions = "A46ZgT3DkV4i7JR3qYA4V53eh8yRAoG6yqDzFLhc4hdV"
+
+[programs.devnet]
+clout_predictions = "A46ZgT3DkV4i7JR3qYA4V53eh8yRAoG6yqDzFLhc4hdV"
+
+[provider]
+cluster = "Localnet"
+wallet = "~/.config/solana/id.json"

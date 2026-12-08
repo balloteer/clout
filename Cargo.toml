@@ -1,0 +1,17 @@
+[workspace]
+members = ["programs/clout_predictions"]
+resolver = "2"
+
+[workspace.dependencies]
+anchor-lang = { version = "=1.2.2", default-features = false, features = ["solana-v4"] }
+anchor-spl = { version = "=1.2.2", default-features = false, features = ["solana-v4", "token", "token_2022"] }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+overflow-checks = true
+
+[profile.release.build-override]
+codegen-units = 1
+incremental = false
+opt-level = 3
