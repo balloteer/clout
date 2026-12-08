@@ -69,6 +69,7 @@ export default function App() {
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('for-you')
   const [feedSessionSeed] = useState(() => `${Date.now()}:${Math.random()}`)
   const [feedOrderRevision, setFeedOrderRevision] = useState(0)
+  const [feedRefreshing, setFeedRefreshing] = useState(false)
   function watchPost(post: Post) {
     setDiscovery(post)
     setFeedPostId(post.id)
@@ -98,13 +99,22 @@ export default function App() {
     setComments(null)
     setConnect(true)
   }
+  async function refreshFeedOrder() {
+    if (feedRefreshing) return
+    setFeedRefreshing(true)
+    setDiscovery(undefined)
+    setFeedPostId(undefined)
+    setFeedFilter('for-you')
+    void refreshFeed()
+    await delay(320)
+    setFeedOrderRevision((revision) => revision + 1)
+    await delay(420)
+    setFeedRefreshing(false)
+  }
   function nav(item: Tab) {
     setMenu(false)
     if (item === 'Feed' && tab === 'Feed') {
-      setDiscovery(undefined)
-      setFeedPostId(undefined)
-      setFeedFilter('for-you')
-      setFeedOrderRevision((revision) => revision + 1)
+      void refreshFeedOrder()
       return
     }
     setTab(item)
@@ -274,6 +284,7 @@ export default function App() {
                     bottomInset={immersiveFeed ? insets.bottom + 60 : 0}
                     immersive={immersiveFeed}
                     obscured={!!market || !!call || !!comments || connect || menu}
+                    refreshing={feedRefreshing}
                   />
                 ) : tab === 'Discover' ? (
                   <Discover onPost={watchPost} />
@@ -467,6 +478,9 @@ export default function App() {
       )}
     </SafeAreaView>
   )
+}
+function delay(milliseconds: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
 }
 const s = StyleSheet.create({
   safe: { flex: 1, minHeight: 0, overflow: 'hidden', backgroundColor: c.ink },

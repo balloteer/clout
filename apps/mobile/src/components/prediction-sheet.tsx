@@ -21,6 +21,7 @@ import {
   getPending,
   type BuiltIntent,
   type PendingTransaction,
+  type TransactionResult,
 } from '../lib/transactions'
 import { colors as c, fonts } from '../lib/theme'
 import { useWallet } from '../lib/wallet'
@@ -35,6 +36,7 @@ type PredictionSheetProps = {
 }
 
 const MODULE_STARTED_AT = Date.now()
+const CONFIRMATION_DELAYS_MS = [500, 800, 1_200, 1_800]
 
 export function PredictionSheet(props: PredictionSheetProps) {
   const wallet = useWallet()
@@ -164,17 +166,54 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
     setAmount(normalized)
   }
 
+  async function awaitConfirmation(initial: TransactionResult) {
+    if (!wallet.address || initial.status !== 'pending') return initial
+    let result = initial
+    let lastTransientError: unknown
+    setStatus('Signed. Confirming on Solana devnet…')
+    for (const milliseconds of CONFIRMATION_DELAYS_MS) {
+      await delay(milliseconds)
+      try {
+        result = await confirmPending(wallet.address, wallet)
+        lastTransientError = undefined
+      } catch (reason) {
+        // Keep the signed recovery record and retry. The manual check remains
+        // available if devnet or the API stays unavailable after this window.
+        if (!isTransientConfirmationError(reason)) throw reason
+        lastTransientError = reason
+        continue
+      }
+      if (result.status !== 'pending') return result
+    }
+    if (lastTransientError) throw lastTransientError
+    return result
+  }
+
+  async function finishTransaction(result: TransactionResult, confirmedMessage: string) {
+    const settled = await awaitConfirmation(result)
+    if (settled.status === 'confirmed') {
+      setStatus(confirmedMessage)
+      await refresh()
+      onConfirmed?.()
+      return
+    }
+    if (settled.status === 'pending') {
+      setStatus('Signed. Solana is still confirming; this call is safe to check again.')
+      if (wallet.address) setPending(await getPending(wallet.address).catch(() => null))
+      return
+    }
+    setStatus('')
+    setError(`Transaction ${settled.status}. Your SKR was not committed.`)
+    await refresh()
+  }
+
   async function checkPending() {
     if (!wallet.address) return
     setBusy(true)
     setError('')
     try {
       const result = await confirmPending(wallet.address, wallet)
-      setStatus(
-        result.status === 'confirmed' ? 'Confirmed on Solana devnet.' : `Transaction ${result.status}.`,
-      )
-      await refresh()
-      onConfirmed?.()
+      await finishTransaction(result, 'Confirmed on Solana devnet.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not confirm this transaction.')
     } finally {
@@ -201,9 +240,7 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
         amount: amountAtomic,
       })
       const result = await executeIntent(built, wallet, `${side.toUpperCase()} call · ${amount} SKR`)
-      setStatus(result.status === 'confirmed' ? 'Your call is live.' : 'Signed. Waiting for confirmation.')
-      await refresh()
-      onConfirmed?.()
+      await finishTransaction(result, 'Your call is live.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Your call could not be submitted.')
       if (wallet.address) setPending(await getPending(wallet.address).catch(() => null))
@@ -220,9 +257,7 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
     try {
       const built = await postJson<BuiltIntent>(`/v1/predictions/${view.id}/claim/build`, {})
       const transaction = await executeIntent(built, wallet, `Claim ${view.title}`)
-      setStatus(transaction.status === 'confirmed' ? 'Winnings claimed.' : 'Claim is confirming.')
-      await refresh()
-      onConfirmed?.()
+      await finishTransaction(transaction, 'Winnings claimed.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Your claim could not be submitted.')
       if (wallet.address) setPending(await getPending(wallet.address).catch(() => null))
@@ -241,14 +276,20 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
       onPress={() => void submit()}
     >
       {busy
-        ? 'Opening Seeker wallet…'
+        ? status.includes('Confirming')
+          ? 'Confirming on Solana…'
+          : 'Opening Seeker wallet…'
         : wallet.address
           ? `Call ${side.toUpperCase()} · ${amount} SKR`
           : 'Connect to call it'}
     </Button>
   ) : claimable > 0n && !view.position?.claimed ? (
     <Button disabled={busy} onPress={() => void claim()}>
-      {busy ? 'Opening Seeker wallet…' : `Claim ${displayAtomic(claimable.toString(), decimals)} SKR`}
+      {busy
+        ? status.includes('Confirming')
+          ? 'Confirming on Solana…'
+          : 'Opening Seeker wallet…'
+        : `Claim ${displayAtomic(claimable.toString(), decimals)} SKR`}
     </Button>
   ) : undefined
 
@@ -264,6 +305,29 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
         <Txt display style={s.title}>
           {view.title}
         </Txt>
+      </View>
+
+      <View style={s.crowd}>
+        <View style={s.splitHeader}>
+          <Txt style={s.label}>Crowd split</Txt>
+          <Txt style={s.small}>
+            {view.participantCount} callers · {displayAtomic(total.toString(), decimals)} SKR pool
+          </Txt>
+        </View>
+        <View style={s.splitTrack}>
+          <View style={[s.yesSplit, { flex: split.yes || 1 }]} />
+          <View style={[s.noSplit, { flex: split.no || 1 }]} />
+        </View>
+        <View style={s.splitLabels}>
+          <View style={s.splitLabelBlock}>
+            <Txt style={[s.splitText, { color: c.lime }]}>YES {formatPercentBps(split.yes)}</Txt>
+            <Txt style={s.splitCallers}>{view.yesParticipants} callers</Txt>
+          </View>
+          <View style={[s.splitLabelBlock, { alignItems: 'flex-end' }]}>
+            <Txt style={[s.splitText, { color: c.pink }]}>NO {formatPercentBps(split.no)}</Txt>
+            <Txt style={s.splitCallers}>{view.noParticipants} callers</Txt>
+          </View>
+        </View>
       </View>
 
       {phase === 'prediction' && !view.position && (
@@ -354,44 +418,6 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
         </View>
       )}
 
-      <View style={s.details}>
-        <Txt style={s.rule}>{exactPredictionRule(view)}</Txt>
-        <Txt style={s.source}>Source · finalized Clout activity from verified Seeker identities.</Txt>
-        {view.targetCalibration && (
-          <Txt style={s.window}>
-            Calibrated range · {view.targetCalibration.lowerBound}–{view.targetCalibration.upperBound} ·
-            expected {view.targetCalibration.expectedValue}
-          </Txt>
-        )}
-        <Txt style={s.window}>
-          Calls lock {formatMoment(view.predictionClosesAt)} · Result window ends{' '}
-          {formatMoment(view.observationEndsAt)}
-        </Txt>
-        <Txt style={s.window}>
-          Needs {view.minParticipantsPerSide} callers on each side or every stake is refunded.
-        </Txt>
-        {view.demo && <Txt style={s.demo}>DEMO LIQUIDITY</Txt>}
-      </View>
-
-      <View style={s.splitHeader}>
-        <Txt style={s.label}>Crowd split</Txt>
-        <Txt style={s.small}>
-          {view.participantCount} callers · {displayAtomic(total.toString(), decimals)} SKR pool
-        </Txt>
-      </View>
-      <View style={s.splitTrack}>
-        <View style={[s.yesSplit, { flex: split.yes || 1 }]} />
-        <View style={[s.noSplit, { flex: split.no || 1 }]} />
-      </View>
-      <View style={s.splitLabels}>
-        <Txt style={[s.splitText, { color: c.lime }]}>
-          YES {formatPercentBps(split.yes)} · {view.yesParticipants}/{view.minParticipantsPerSide}
-        </Txt>
-        <Txt style={[s.splitText, { color: c.pink }]}>
-          NO {formatPercentBps(split.no)} · {view.noParticipants}/{view.minParticipantsPerSide}
-        </Txt>
-      </View>
-
       {phase === 'prediction' && view.position ? (
         <View style={s.resultCard}>
           <Txt style={s.label}>Your call is live</Txt>
@@ -461,6 +487,25 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
         </View>
       ) : null}
 
+      <View style={s.details}>
+        <Txt style={s.rule}>{exactPredictionRule(view)}</Txt>
+        <Txt style={s.source}>Source · finalized Clout activity from verified Seeker identities.</Txt>
+        {view.targetCalibration && (
+          <Txt style={s.window}>
+            Calibrated range · {view.targetCalibration.lowerBound}–{view.targetCalibration.upperBound} ·
+            expected {view.targetCalibration.expectedValue}
+          </Txt>
+        )}
+        <Txt style={s.window}>
+          Calls lock {formatMoment(view.predictionClosesAt)} · Result window ends{' '}
+          {formatMoment(view.observationEndsAt)}
+        </Txt>
+        <Txt style={s.window}>
+          Needs {view.minParticipantsPerSide} callers on each side or every stake is refunded.
+        </Txt>
+        {view.demo && <Txt style={s.demo}>DEMO LIQUIDITY</Txt>}
+      </View>
+
       <View style={s.disclosure}>
         <Icon name="shield-checkmark-outline" color={c.yellow} size={19} />
         <Txt style={s.disclosureText}>
@@ -489,6 +534,19 @@ function shortEvidenceHash(value: string) {
   return value.length > 27 ? `${value.slice(0, 14)}…${value.slice(-12)}` : value
 }
 
+function delay(milliseconds: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
+}
+
+function isTransientConfirmationError(reason: unknown) {
+  return (
+    reason instanceof Error &&
+    /fetch|network|timeout|timed out|aborted|connection|unexpected end of stream|could not be completed|try again/i.test(
+      reason.message,
+    )
+  )
+}
+
 const s = StyleSheet.create({
   hero: { gap: 12, marginBottom: 16 },
   eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -501,6 +559,14 @@ const s = StyleSheet.create({
   label: { fontWeight: '800', fontSize: 13 },
   small: { color: c.muted, fontSize: 11, lineHeight: 17 },
   entry: { marginBottom: 18 },
+  crowd: {
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.surface,
+    marginBottom: 12,
+  },
   details: {
     gap: 8,
     padding: 14,
@@ -508,14 +574,16 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: c.line,
     backgroundColor: c.surface,
-    marginBottom: 20,
+    marginTop: 20,
   },
   splitHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
   splitTrack: { height: 8, flexDirection: 'row', overflow: 'hidden', borderRadius: 5, marginTop: 10 },
   yesSplit: { backgroundColor: c.lime },
   noSplit: { backgroundColor: c.pink },
   splitLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 7 },
+  splitLabelBlock: { flex: 1, gap: 2 },
   splitText: { fontSize: 12, fontWeight: '800' },
+  splitCallers: { color: c.muted, fontSize: 10 },
   sideRow: { flexDirection: 'row', gap: 10 },
   side: {
     flex: 1,
@@ -583,7 +651,7 @@ const s = StyleSheet.create({
     gap: 8,
     borderRadius: 18,
     backgroundColor: c.surface,
-    marginTop: 22,
+    marginTop: 4,
     borderWidth: 1,
     borderColor: c.line,
   },

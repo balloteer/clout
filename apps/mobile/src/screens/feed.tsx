@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ActivityIndicator,
   Image,
   Linking,
   Platform,
@@ -44,6 +45,7 @@ type FeedProps = {
   immersive?: boolean
   obscured?: boolean
   orderToken: string
+  refreshing?: boolean
 }
 export function Feed({
   onBack,
@@ -59,6 +61,7 @@ export function Feed({
   immersive = false,
   obscured = false,
   orderToken,
+  refreshing = false,
 }: FeedProps) {
   const { posts, following, predictions } = useApp()
   const { fontScale } = useWindowDimensions()
@@ -91,6 +94,7 @@ export function Feed({
   )
   const currentId = list[index]?.id
   const separateTabs = immersive && (frameWidth < 360 || fontScale > 1.2)
+  const feedObscured = obscured || refreshing
   useEffect(() => {
     if (currentId && !list.some((post) => post.id === activePostId)) onPostChange(currentId)
   }, [activePostId, currentId, list, onPostChange])
@@ -133,7 +137,7 @@ export function Feed({
               testID="vertical-video-feed"
               data={list}
               keyExtractor={(post) => post.id}
-              extraData={`${currentId}:${muted}:${obscured}`}
+              extraData={`${currentId}:${muted}:${feedObscured}`}
               horizontal={false}
               pagingEnabled
               snapToInterval={Platform.OS === 'web' ? frameHeight : undefined}
@@ -162,7 +166,7 @@ export function Feed({
                   width={frameWidth}
                   height={frameHeight}
                   muted={muted}
-                  obscured={obscured}
+                  obscured={feedObscured}
                 />
               )}
             />
@@ -242,6 +246,18 @@ export function Feed({
               <Icon name={muted ? 'volume-mute-outline' : 'volume-high-outline'} size={21} />
             </Pressable>
           )}
+        </View>
+      )}
+      {refreshing && (
+        <View
+          accessibilityLabel="Refreshing feed"
+          accessibilityLiveRegion="polite"
+          accessibilityRole="progressbar"
+          style={s.refreshing}
+          testID="feed-refreshing"
+        >
+          <ActivityIndicator color={c.lime} size="large" />
+          <Txt style={s.refreshingText}>Finding a fresh feed…</Txt>
         </View>
       )}
     </View>
@@ -556,6 +572,19 @@ function Action({
 }
 const s = StyleSheet.create({
   root: { flex: 1, width: '100%', minHeight: 0, alignItems: 'center', justifyContent: 'center' },
+  refreshing: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+    backgroundColor: '#000',
+  },
+  refreshingText: { color: c.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.2 },
   stage: { backgroundColor: c.surface, borderRadius: 22, overflow: 'hidden' },
   tabs: {
     position: 'absolute',
