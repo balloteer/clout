@@ -2,7 +2,7 @@
   "expo": {
     "name": "Clout",
     "slug": "clout",
-    "version": "0.1.9",
+    "version": "0.2.0",
     "scheme": "clout",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -13,7 +13,7 @@
         "foregroundImage": "./assets/brand/icon.png",
         "backgroundColor": "#FF3D8B"
       },
-      "versionCode": 10
+      "versionCode": 11
     },
     "web": {
       "bundler": "metro",

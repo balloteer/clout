@@ -9,24 +9,13 @@
   "instructions": [
     {
       "name": "claim",
-      "discriminator": [
-        62,
-        198,
-        214,
-        193,
-        213,
-        159,
-        108,
-        210
-      ],
+      "discriminator": [62, 198, 214, 193, 213, 159, 108, 210],
       "accounts": [
         {
           "name": "owner",
           "writable": true,
           "signer": true,
-          "relations": [
-            "position"
-          ]
+          "relations": ["position"]
         },
         {
           "name": "config",
@@ -34,20 +23,11 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
+                "value": [99, 111, 110, 102, 105, 103]
               }
             ]
           },
-          "relations": [
-            "market"
-          ]
+          "relations": ["market"]
         },
         {
           "name": "market",
@@ -56,14 +36,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
+                "value": [109, 97, 114, 107, 101, 116]
               },
               {
                 "kind": "account",
@@ -76,9 +49,7 @@
               }
             ]
           },
-          "relations": [
-            "position"
-          ]
+          "relations": ["position"]
         },
         {
           "name": "position",
@@ -87,16 +58,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  115,
-                  105,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
+                "value": [112, 111, 115, 105, 116, 105, 111, 110]
               },
               {
                 "kind": "account",
@@ -121,13 +83,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  118,
-                  97,
-                  117,
-                  108,
-                  116
-                ]
+                "value": [118, 97, 117, 108, 116]
               },
               {
                 "kind": "account",
@@ -142,23 +98,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  118,
-                  97,
-                  117,
-                  108,
-                  116,
-                  45,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
+                "value": [118, 97, 117, 108, 116, 45, 97, 117, 116, 104, 111, 114, 105, 116, 121]
               },
               {
                 "kind": "account",
@@ -169,40 +109,25 @@
         },
         {
           "name": "skr_mint",
-          "relations": [
-            "config"
-          ]
+          "relations": ["config"]
         },
         {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-          "relations": [
-            "config"
-          ]
+          "relations": ["config"]
         }
       ],
       "args": []
     },
     {
       "name": "create_market",
-      "discriminator": [
-        103,
-        226,
-        97,
-        235,
-        200,
-        188,
-        251,
-        254
-      ],
+      "discriminator": [103, 226, 97, 235, 200, 188, 251, 254],
       "accounts": [
         {
           "name": "admin",
           "writable": true,
           "signer": true,
-          "relations": [
-            "config"
-          ]
+          "relations": ["config"]
         },
         {
           "name": "config",
@@ -211,14 +136,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
+                "value": [99, 111, 110, 102, 105, 103]
               }
             ]
           }
@@ -230,14 +148,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
+                "value": [109, 97, 114, 107, 101, 116]
               },
               {
                 "kind": "account",
@@ -257,13 +168,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  118,
-                  97,
-                  117,
-                  108,
-                  116
-                ]
+                "value": [118, 97, 117, 108, 116]
               },
               {
                 "kind": "account",
@@ -274,30 +179,12 @@
         },
         {
           "name": "vault_authority",
-          "docs": [
-            "program-derived signatures produced by this program."
-          ],
+          "docs": ["program-derived signatures produced by this program."],
           "pda": {
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  118,
-                  97,
-                  117,
-                  108,
-                  116,
-                  45,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
+                "value": [118, 97, 117, 108, 116, 45, 97, 117, 116, 104, 111, 114, 105, 116, 121]
               },
               {
                 "kind": "account",
@@ -308,16 +195,12 @@
         },
         {
           "name": "skr_mint",
-          "relations": [
-            "config"
-          ]
+          "relations": ["config"]
         },
         {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-          "relations": [
-            "config"
-          ]
+          "relations": ["config"]
         },
         {
           "name": "system_program",
@@ -345,16 +228,7 @@
     },
     {
       "name": "finalize_resolution",
-      "discriminator": [
-        191,
-        74,
-        94,
-        214,
-        45,
-        150,
-        152,
-        125
-      ],
+      "discriminator": [191, 74, 94, 214, 45, 150, 152, 125],
       "accounts": [
         {
           "name": "config",
@@ -362,20 +236,11 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
+                "value": [99, 111, 110, 102, 105, 103]
               }
             ]
           },
-          "relations": [
-            "market"
-          ]
+          "relations": ["market"]
         },
         {
           "name": "market",
@@ -384,14 +249,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
+                "value": [109, 97, 114, 107, 101, 116]
               },
               {
                 "kind": "account",
@@ -410,16 +268,7 @@
     },
     {
       "name": "initialize_config",
-      "discriminator": [
-        208,
-        127,
-        21,
-        1,
-        194,
-        190,
-        196,
-        70
-      ],
+      "discriminator": [208, 127, 21, 1, 194, 190, 196, 70],
       "accounts": [
         {
           "name": "admin",
@@ -433,14 +282,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
+                "value": [99, 111, 110, 102, 105, 103]
               }
             ]
           }
@@ -477,16 +319,7 @@
     },
     {
       "name": "place_prediction",
-      "discriminator": [
-        79,
-        46,
-        195,
-        197,
-        50,
-        91,
-        88,
-        229
-      ],
+      "discriminator": [79, 46, 195, 197, 50, 91, 88, 229],
       "accounts": [
         {
           "name": "predictor",
@@ -499,28 +332,17 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
+                "value": [99, 111, 110, 102, 105, 103]
               }
             ]
           },
-          "relations": [
-            "market"
-          ]
+          "relations": ["market"]
         },
         {
           "name": "gatekeeper",
           "writable": true,
           "signer": true,
-          "relations": [
-            "config"
-          ]
+          "relations": ["config"]
         },
         {
           "name": "market",
@@ -529,14 +351,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
+                "value": [109, 97, 114, 107, 101, 116]
               },
               {
                 "kind": "account",
@@ -557,16 +372,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  115,
-                  105,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
+                "value": [112, 111, 115, 105, 116, 105, 111, 110]
               },
               {
                 "kind": "account",
@@ -590,13 +396,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  118,
-                  97,
-                  117,
-                  108,
-                  116
-                ]
+                "value": [118, 97, 117, 108, 116]
               },
               {
                 "kind": "account",
@@ -611,23 +411,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  118,
-                  97,
-                  117,
-                  108,
-                  116,
-                  45,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
+                "value": [118, 97, 117, 108, 116, 45, 97, 117, 116, 104, 111, 114, 105, 116, 121]
               },
               {
                 "kind": "account",
@@ -638,16 +422,12 @@
         },
         {
           "name": "skr_mint",
-          "relations": [
-            "config"
-          ]
+          "relations": ["config"]
         },
         {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-          "relations": [
-            "config"
-          ]
+          "relations": ["config"]
         },
         {
           "name": "system_program",
@@ -658,10 +438,7 @@
         {
           "name": "identity_hash",
           "type": {
-            "array": [
-              "u8",
-              32
-            ]
+            "array": ["u8", 32]
           }
         },
         {
@@ -680,24 +457,12 @@
     },
     {
       "name": "propose_resolution",
-      "discriminator": [
-        19,
-        68,
-        181,
-        23,
-        194,
-        146,
-        152,
-        252
-      ],
+      "discriminator": [19, 68, 181, 23, 194, 146, 152, 252],
       "accounts": [
         {
           "name": "resolver",
           "signer": true,
-          "relations": [
-            "config",
-            "market"
-          ]
+          "relations": ["config", "market"]
         },
         {
           "name": "config",
@@ -705,20 +470,11 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
+                "value": [99, 111, 110, 102, 105, 103]
               }
             ]
           },
-          "relations": [
-            "market"
-          ]
+          "relations": ["market"]
         },
         {
           "name": "market",
@@ -727,14 +483,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
+                "value": [109, 97, 114, 107, 101, 116]
               },
               {
                 "kind": "account",
@@ -757,26 +506,14 @@
         {
           "name": "evidence_hash",
           "type": {
-            "array": [
-              "u8",
-              32
-            ]
+            "array": ["u8", 32]
           }
         }
       ]
     },
     {
       "name": "void_market",
-      "discriminator": [
-        243,
-        175,
-        46,
-        124,
-        95,
-        101,
-        39,
-        69
-      ],
+      "discriminator": [243, 175, 46, 124, 95, 101, 39, 69],
       "accounts": [
         {
           "name": "authority",
@@ -788,20 +525,11 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
+                "value": [99, 111, 110, 102, 105, 103]
               }
             ]
           },
-          "relations": [
-            "market"
-          ]
+          "relations": ["market"]
         },
         {
           "name": "market",
@@ -810,14 +538,7 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [
-                  109,
-                  97,
-                  114,
-                  107,
-                  101,
-                  116
-                ]
+                "value": [109, 97, 114, 107, 101, 116]
               },
               {
                 "kind": "account",
@@ -836,10 +557,7 @@
         {
           "name": "evidence_hash",
           "type": {
-            "array": [
-              "u8",
-              32
-            ]
+            "array": ["u8", 32]
           }
         }
       ]
@@ -848,135 +566,45 @@
   "accounts": [
     {
       "name": "Config",
-      "discriminator": [
-        155,
-        12,
-        170,
-        224,
-        30,
-        250,
-        204,
-        130
-      ]
+      "discriminator": [155, 12, 170, 224, 30, 250, 204, 130]
     },
     {
       "name": "Market",
-      "discriminator": [
-        219,
-        190,
-        213,
-        55,
-        0,
-        227,
-        198,
-        154
-      ]
+      "discriminator": [219, 190, 213, 55, 0, 227, 198, 154]
     },
     {
       "name": "Position",
-      "discriminator": [
-        170,
-        188,
-        143,
-        228,
-        122,
-        64,
-        247,
-        208
-      ]
+      "discriminator": [170, 188, 143, 228, 122, 64, 247, 208]
     }
   ],
   "events": [
     {
       "name": "ConfigInitialized",
-      "discriminator": [
-        181,
-        49,
-        200,
-        156,
-        19,
-        167,
-        178,
-        91
-      ]
+      "discriminator": [181, 49, 200, 156, 19, 167, 178, 91]
     },
     {
       "name": "MarketCreated",
-      "discriminator": [
-        88,
-        184,
-        130,
-        231,
-        226,
-        84,
-        6,
-        58
-      ]
+      "discriminator": [88, 184, 130, 231, 226, 84, 6, 58]
     },
     {
       "name": "MarketFinalized",
-      "discriminator": [
-        83,
-        62,
-        66,
-        204,
-        37,
-        76,
-        234,
-        179
-      ]
+      "discriminator": [83, 62, 66, 204, 37, 76, 234, 179]
     },
     {
       "name": "MarketVoided",
-      "discriminator": [
-        217,
-        12,
-        138,
-        39,
-        108,
-        75,
-        89,
-        26
-      ]
+      "discriminator": [217, 12, 138, 39, 108, 75, 89, 26]
     },
     {
       "name": "PositionClaimed",
-      "discriminator": [
-        149,
-        250,
-        141,
-        45,
-        210,
-        198,
-        94,
-        148
-      ]
+      "discriminator": [149, 250, 141, 45, 210, 198, 94, 148]
     },
     {
       "name": "PredictionPlaced",
-      "discriminator": [
-        230,
-        40,
-        242,
-        26,
-        50,
-        92,
-        158,
-        221
-      ]
+      "discriminator": [230, 40, 242, 26, 50, 92, 158, 221]
     },
     {
       "name": "ResolutionProposed",
-      "discriminator": [
-        209,
-        21,
-        193,
-        193,
-        218,
-        234,
-        131,
-        108
-      ]
+      "discriminator": [209, 21, 193, 193, 218, 234, 131, 108]
     }
   ],
   "errors": [
@@ -1313,28 +941,19 @@
           {
             "name": "creator_identity_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
             "name": "post_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
             "name": "rules_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
@@ -1412,28 +1031,19 @@
           {
             "name": "creator_identity_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
             "name": "post_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
             "name": "rules_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
@@ -1515,10 +1125,7 @@
           {
             "name": "evidence_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
@@ -1580,10 +1187,7 @@
           {
             "name": "post_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
@@ -1633,10 +1237,7 @@
           {
             "name": "evidence_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           }
         ]
@@ -1674,10 +1275,7 @@
           {
             "name": "evidence_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           }
         ]
@@ -1739,10 +1337,7 @@
           {
             "name": "identity_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
@@ -1820,10 +1415,7 @@
           {
             "name": "identity_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {
@@ -1873,10 +1465,7 @@
           {
             "name": "evidence_hash",
             "type": {
-              "array": [
-                "u8",
-                32
-              ]
+              "array": ["u8", 32]
             }
           },
           {

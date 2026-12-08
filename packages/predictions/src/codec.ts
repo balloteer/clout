@@ -55,14 +55,12 @@ export function u64(value: string | bigint): bigint {
 }
 
 export function i64(value: string | bigint): bigint {
-  if (
-    (typeof value === 'string' && !/^-?(0|[1-9]\d{0,18})$/.test(value)) ||
-    typeof value === 'number'
-  ) {
+  if ((typeof value === 'string' && !/^-?(0|[1-9]\d{0,18})$/.test(value)) || typeof value === 'number') {
     throw new PredictionCodecError('INVALID_I64', 'Value must be a canonical integer string or bigint.')
   }
   const parsed = BigInt(value)
-  if (parsed < I64_MIN || parsed > I64_MAX) throw new PredictionCodecError('INVALID_I64', 'Value must fit i64.')
+  if (parsed < I64_MIN || parsed > I64_MAX)
+    throw new PredictionCodecError('INVALID_I64', 'Value must fit i64.')
   return parsed
 }
 
@@ -179,7 +177,10 @@ function enumValue<T extends string>(values: readonly T[], index: number, label:
   return value
 }
 
-export function decodeConfig(address: string | PublicKey, data: Buffer | Uint8Array): PredictionConfigAccount {
+export function decodeConfig(
+  address: string | PublicKey,
+  data: Buffer | Uint8Array,
+): PredictionConfigAccount {
   const reader = new Reader(Buffer.from(data))
   reader.discriminator(ACCOUNT_DISCRIMINATORS.config)
   return {
@@ -194,7 +195,10 @@ export function decodeConfig(address: string | PublicKey, data: Buffer | Uint8Ar
   }
 }
 
-export function decodeMarket(address: string | PublicKey, data: Buffer | Uint8Array): PredictionMarketAccount {
+export function decodeMarket(
+  address: string | PublicKey,
+  data: Buffer | Uint8Array,
+): PredictionMarketAccount {
   const reader = new Reader(Buffer.from(data))
   reader.discriminator(ACCOUNT_DISCRIMINATORS.market)
   return {

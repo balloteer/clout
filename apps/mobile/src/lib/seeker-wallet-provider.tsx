@@ -13,6 +13,7 @@ import { API_URL, api, postJson, setSessionToken, onSessionInvalidated } from '.
 import { getPending } from './transactions'
 import { persistThenBroadcast } from './submission'
 import { profileName } from './profile-name'
+import { assertWalletPreservedTransaction } from './transaction-signature-policy'
 import {
   SEEKER_STORAGE_KEY,
   signedMessageParts,
@@ -267,7 +268,7 @@ export function SeekerWalletProvider({
   async function send(
     transaction: string,
     minContextSlot: number,
-    beforeBroadcast: (signature: string) => Promise<void>,
+    beforeBroadcast: (signature: string, signedTransactionBase64: string) => Promise<void>,
   ) {
     if (operation.current) throw new Error('A wallet request is already in progress.')
     const auth = current.current?.authorization
@@ -284,10 +285,10 @@ export function SeekerWalletProvider({
         sign: async () => {
           const signed = await transport.signTransaction(auth, decoded)
           await remember(validate(signed.authorization, auth.address), current.current?.session)
-          return signed.transaction
+          return assertWalletPreservedTransaction(decoded, signed.transaction)
         },
         signature: getSignatureFromTransaction,
-        persist: beforeBroadcast,
+        persist: (signature, signed) => beforeBroadcast(signature, getBase64EncodedWireTransaction(signed)),
         broadcast: (signed) =>
           rpc
             .sendTransaction(getBase64EncodedWireTransaction(signed), {
@@ -307,6 +308,33 @@ export function SeekerWalletProvider({
       setBusy(false)
     }
   }
+  async function broadcastSigned(transaction: string, minContextSlot: number) {
+    if (operation.current) throw new Error('A wallet request is already in progress.')
+    const auth = current.current?.authorization
+    if (!transport.available || !auth || (API_URL && !current.current?.session))
+      throw new Error('Connect the Seeker wallet that signed this transaction.')
+    validate(auth)
+    operation.current = true
+    setBusy(true)
+    try {
+      const signed = getTransactionDecoder().decode(getBase64Encoder().encode(transaction))
+      const signature = getSignatureFromTransaction(signed)
+      const signedTransaction = getBase64EncodedWireTransaction(signed)
+      await rpc
+        .sendTransaction(signedTransaction, {
+          encoding: 'base64',
+          skipPreflight: false,
+          minContextSlot: BigInt(minContextSlot),
+          preflightCommitment: 'confirmed',
+          maxRetries: 3n,
+        })
+        .send()
+      return signature
+    } finally {
+      operation.current = false
+      setBusy(false)
+    }
+  }
   return (
     <WalletContext.Provider
       value={{
@@ -320,6 +348,7 @@ export function SeekerWalletProvider({
         connect,
         disconnect,
         send,
+        broadcastSigned,
       }}
     >
       {children}

@@ -22,6 +22,14 @@ services:
         value: '6'
       - key: METEORA_DBC_CONFIG
         sync: false
+      - key: PREDICTION_PROGRAM_ID
+        value: A46ZgT3DkV4i7JR3qYA4V53eh8yRAoG6yqDzFLhc4hdV
+      - key: PREDICTIONS_ENABLED
+        value: 'true'
+      - key: PREDICTION_GATEKEEPER_SECRET_BASE64
+        sync: false
+      - key: PREDICTION_RESOLVER_SECRET_BASE64
+        sync: false
       - key: LOCAL_UPLOADS_ENABLED
         value: 'false'
       - key: REWARDS_ENABLED

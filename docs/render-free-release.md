@@ -19,6 +19,8 @@ Render builds the existing root container through [`render.yaml`](../render.yaml
 | `DATABASE_URL`                        | Existing Supabase shared/session pooler URL from `apps/api/.env.local`   |
 | `SOLANA_DEVNET_RPC_URL`               | Existing sealed devnet RPC URL                                           |
 | `METEORA_DBC_CONFIG`                  | Existing devnet DBC configuration address                                |
+| `PREDICTION_GATEKEEPER_SECRET_BASE64` | Dedicated funded devnet prediction gatekeeper signer                     |
+| `PREDICTION_RESOLVER_SECRET_BASE64`   | Dedicated funded devnet prediction resolver signer                       |
 | `MAINTENANCE_SECRET`                  | Exact secret already stored in the Cloudflare recovery Worker            |
 | `SUPABASE_SECRET_KEY`                 | Supabase Dashboard → Project Settings → API Keys; server-only secret key |
 | `FAUCET_CAMPAIGN_ID`                  | Existing stable production campaign ID                                   |
@@ -43,7 +45,9 @@ Expected results:
 - `/live` returns `{"status":"ok"}`.
 - `/ready` returns `{"status":"ready"}`.
 - `/v1/config` reports connected mode, devnet, trading, faucet, and uploads enabled.
+- `/v1/config` reports predictions enabled with the devnet prediction program ID.
 - `/v1/feed` returns the Supabase-backed catalog.
+- The three curated posts expose their prediction summary in `/v1/feed`; each prediction detail route returns a frozen question, pool, crowd split, phase, and evidence link when resolved.
 
 ## 3. Point scheduled recovery at Render
 
@@ -73,7 +77,7 @@ EXPO_PUBLIC_APP_IDENTITY_URI="$CLOUT_API_URL" \
   bash scripts/build-android-preview.sh
 ```
 
-Verify the APK contains the Render hostname and does not contain the old Vercel origin or a loopback address. Install it on the physical Seeker, then rehearse wallet login, feed loading, the daily mock SKR faucet, investing, selling, profile positions, and upload completion.
+Verify the APK contains the Render hostname and does not contain the old Vercel origin or a loopback address. Install it on the physical Seeker, then rehearse wallet login, feed loading, the daily mock SKR faucet, a Clout Call, active calls in Profile, investing, selling, profile positions, and upload completion.
 
 Replace the file behind the submitted Google Drive APK link or update the submission URL so judges receive the Render build.
 

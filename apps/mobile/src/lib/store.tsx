@@ -14,9 +14,12 @@ import { mapPost, type ApiPost } from './contracts'
 import { mergePreviewFeed } from './catalog'
 import { useWallet } from './wallet'
 import { readPreferences, toggleItem, savedKey, type SamplePreferences } from './social'
+import type { PredictionView } from './predictions'
 
 type Store = {
   posts: Post[]
+  predictions: Record<string, PredictionView>
+  offlinePreview: boolean
   liked: string[]
   saved: string[]
   following: string[]
@@ -39,6 +42,7 @@ export function AppStore({ children }: PropsWithChildren) {
 
 function ScopedStore({ children, owner }: PropsWithChildren<{ owner?: string }>) {
   const [posts, setPosts] = useState(samplePosts)
+  const [predictions, setPredictions] = useState<Record<string, PredictionView>>({})
   const [samples, setSamples] = useState<SamplePreferences>({ liked: [], saved: [], following: [] })
   const [liveLiked, setLiveLiked] = useState<string[]>([])
   const [liveFollowing, setLiveFollowing] = useState<string[]>([])
@@ -120,10 +124,13 @@ function ScopedStore({ children, owner }: PropsWithChildren<{ owner?: string }>)
             result.posts.filter((post) => !archivedIds.has(post.id)).map(mapPost),
           ),
         )
-        setFeedOwner(owner)
-        setLiveLiked(
-          owner ? result.posts.filter((post) => !post.demo && post.likes?.liked).map((post) => post.id) : [],
+        setPredictions(
+          Object.fromEntries(
+            result.posts.flatMap((post) => (post.prediction ? [[post.id, post.prediction] as const] : [])),
+          ),
         )
+        setFeedOwner(owner)
+        setLiveLiked(owner ? result.posts.filter((post) => post.likes?.liked).map((post) => post.id) : [])
         setLiveFollowing(owner ? (result.following ?? []) : [])
       })
       .catch((error) => {
@@ -138,12 +145,12 @@ function ScopedStore({ children, owner }: PropsWithChildren<{ owner?: string }>)
   function toggleLike(id: string) {
     const post = [...posts, ...archivedPosts].find((item) => item.id === id)
     if (!post || !loaded || scope !== owner) return
-    if (post.sample) {
+    if (!API_URL && post.sample) {
       setSamples((value) => ({ ...value, liked: toggleItem(value.liked, id) }))
       return
     }
     if (!owner) {
-      notify('Connect your wallet to like community posts.')
+      notify('Connect your wallet to like posts.')
       return
     }
     if (feedOwner !== owner) {
@@ -224,7 +231,7 @@ function ScopedStore({ children, owner }: PropsWithChildren<{ owner?: string }>)
       })
       .finally(() => pending.current.delete(key))
   }
-  const liked = [...samples.liked, ...(feedOwner === owner ? liveLiked : [])]
+  const liked = [...(!API_URL ? samples.liked : []), ...(feedOwner === owner ? liveLiked : [])]
   const saved = [...samples.saved, ...(scope === owner ? liveSaved : [])]
   const following = [
     ...samples.following,
@@ -236,6 +243,8 @@ function ScopedStore({ children, owner }: PropsWithChildren<{ owner?: string }>)
     <Context.Provider
       value={{
         posts,
+        predictions,
+        offlinePreview: !API_URL,
         liked,
         saved,
         following,

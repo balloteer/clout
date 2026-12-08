@@ -1,5 +1,6 @@
 import { allCatalogPosts, type Post } from './data'
 import { profileName } from './profile-name'
+import type { PredictionView } from './predictions'
 export type ApiProfile = { wallet: string; handle: string; displayName: string; seekerVerified: boolean }
 export type ApiPost = {
   id: string
@@ -14,6 +15,7 @@ export type ApiPost = {
   creator?: ApiProfile
   likes?: { count: number; liked: boolean }
   commentCount?: number
+  prediction?: PredictionView
   source?: {
     provider: 'x' | 'fomo'
     accountHandle: string

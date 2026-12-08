@@ -13,6 +13,14 @@ import { CreatorPost, TipForm } from '../components/creator-actions'
 import { RewardPanel } from '../components/reward-panel'
 import { LinkedAccounts } from '../components/linked-accounts'
 import { profileName } from '../lib/profile-name'
+import {
+  formatPercentBps,
+  normalizePredictionPortfolio,
+  predictionCountdown,
+  predictionResult,
+  type PredictionPortfolio,
+  type PredictionView,
+} from '../lib/predictions'
 
 type ProfileResponse = { profile: ApiProfile; posts: ApiPost[] }
 type AppConfig = {
@@ -24,10 +32,11 @@ type ProfileProps = {
   onConnect: () => void
   onFaucet?: () => void
   onPost: (post: Post, side?: 'buy' | 'sell') => void
+  onCall: (prediction: PredictionView) => void
   portfolioRevision?: number
 }
 
-export function Profile({ onConnect, onFaucet, onPost, portfolioRevision }: ProfileProps) {
+export function Profile({ onConnect, onFaucet, onPost, onCall, portfolioRevision }: ProfileProps) {
   const wallet = useWallet()
   return (
     <WalletProfile
@@ -35,17 +44,19 @@ export function Profile({ onConnect, onFaucet, onPost, portfolioRevision }: Prof
       onConnect={onConnect}
       onFaucet={onFaucet}
       onPost={onPost}
+      onCall={onCall}
       portfolioRevision={portfolioRevision}
     />
   )
 }
 
-function WalletProfile({ onConnect, onFaucet, onPost, portfolioRevision = 0 }: ProfileProps) {
+function WalletProfile({ onConnect, onFaucet, onPost, onCall, portfolioRevision = 0 }: ProfileProps) {
   const wallet = useWallet()
   const { saved, following, notify, refresh: refreshFeed } = useApp()
   const [profile, setProfile] = useState<ApiProfile | null>(null)
   const [posts, setPosts] = useState<ApiPost[]>([])
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null)
+  const [calls, setCalls] = useState<PredictionPortfolio | null>(null)
   const [config, setConfig] = useState<AppConfig | null>(null)
   const [pending, setPending] = useState<PendingTransaction | null>(null)
   const [recoveryError, setRecoveryError] = useState('')
@@ -75,10 +86,11 @@ function WalletProfile({ onConnect, onFaucet, onPost, portfolioRevision = 0 }: P
       setLoading(false)
       return
     }
-    const [identityResult, portfolioResult, configResult] = await Promise.allSettled([
+    const [identityResult, portfolioResult, configResult, callsResult] = await Promise.allSettled([
       api<ProfileResponse>(`/v1/profiles/${wallet.address}`),
       api<Portfolio>('/v1/portfolio'),
       api<AppConfig>('/v1/config'),
+      api<PredictionPortfolio>('/v1/predictions/portfolio'),
     ])
     if (version !== generation.current) return
     if (identityResult.status === 'fulfilled') {
@@ -102,6 +114,8 @@ function WalletProfile({ onConnect, onFaucet, onPost, portfolioRevision = 0 }: P
       )
     }
     if (configResult.status === 'fulfilled') setConfig(configResult.value)
+    if (callsResult.status === 'fulfilled') setCalls(normalizePredictionPortfolio(callsResult.value))
+    else setCalls(null)
     setLoading(false)
   }, [wallet.address])
   useEffect(() => {
@@ -132,7 +146,7 @@ function WalletProfile({ onConnect, onFaucet, onPost, portfolioRevision = 0 }: P
     if (!wallet.address) return
     setBusy(true)
     try {
-      const result = await confirmPending(wallet.address)
+      const result = await confirmPending(wallet.address, wallet)
       notify(
         result.status === 'confirmed'
           ? 'Your transaction is confirmed.'
@@ -284,6 +298,56 @@ function WalletProfile({ onConnect, onFaucet, onPost, portfolioRevision = 0 }: P
           </View>
         ))}
       </View>
+      {wallet.address && (
+        <Section title="Active Calls" aside={<Txt style={s.small}>{calls?.active.length ?? 0} open</Txt>}>
+          {calls?.active.length ? (
+            <View style={{ gap: 10 }}>
+              {calls.active.map((prediction) => (
+                <CallRow key={prediction.id} prediction={prediction} onPress={() => onCall(prediction)} />
+              ))}
+            </View>
+          ) : (
+            <Txt style={s.small}>
+              {loading ? 'Checking your calls…' : 'Your open calls will appear here.'}
+            </Txt>
+          )}
+          {calls && (calls.accuracyBps !== undefined || calls.streak !== undefined) && (
+            <View style={s.callStats}>
+              {calls.accuracyBps !== undefined && (
+                <View>
+                  <Txt display style={s.callStatValue}>
+                    {formatPercentBps(calls.accuracyBps)}
+                  </Txt>
+                  <Txt style={s.small}>Resolved accuracy</Txt>
+                </View>
+              )}
+              {calls.streak !== undefined && (
+                <View>
+                  <Txt display style={s.callStatValue}>
+                    {calls.streak}
+                  </Txt>
+                  <Txt style={s.small}>Current streak</Txt>
+                </View>
+              )}
+            </View>
+          )}
+        </Section>
+      )}
+      {wallet.address && !!calls?.history.length && (
+        <Section title="Call history" aside={<Txt style={s.small}>{calls.history.length} resolved</Txt>}>
+          <View style={{ gap: 10 }}>
+            {[...calls.history]
+              .sort(
+                (a, b) =>
+                  Number(BigInt(b.position?.claimable ?? '0') > 0n) -
+                  Number(BigInt(a.position?.claimable ?? '0') > 0n),
+              )
+              .map((prediction) => (
+                <CallRow key={prediction.id} prediction={prediction} onPress={() => onCall(prediction)} />
+              ))}
+          </View>
+        </Section>
+      )}
       {wallet.address && (
         <Section
           title="Your investments"
@@ -465,6 +529,48 @@ function WalletProfile({ onConnect, onFaucet, onPost, portfolioRevision = 0 }: P
   )
 }
 
+function CallRow({ prediction, onPress }: { prediction: PredictionView; onPress: () => void }) {
+  const countdown = predictionCountdown(prediction)
+  const result = predictionResult(prediction)
+  const claimable = BigInt(prediction.position?.claimable ?? '0')
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open call ${prediction.title}`}
+      onPress={onPress}
+      style={s.callRow}
+    >
+      <View style={s.callIcon}>
+        <Icon
+          name={claimable > 0n ? 'gift-outline' : 'flash'}
+          color={claimable > 0n ? c.yellow : c.lime}
+          size={20}
+        />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Txt numberOfLines={1} style={{ fontWeight: '800' }}>
+          {prediction.title}
+        </Txt>
+        <Txt style={s.small}>
+          {prediction.position
+            ? `${prediction.position.side.toUpperCase()} · ${displayAtomic(prediction.position.stake, prediction.quoteDecimals)} SKR`
+            : `${formatPercentBps(prediction.yesBps)} YES crowd split`}
+        </Txt>
+        <Txt
+          style={{ fontSize: 11, color: result === 'won' ? c.lime : result === 'lost' ? c.orange : c.muted }}
+        >
+          {claimable > 0n
+            ? `Claim ${displayAtomic(claimable.toString(), prediction.quoteDecimals)} SKR`
+            : result
+              ? result.toUpperCase()
+              : `${countdown.label} · ${countdown.remaining}`}
+        </Txt>
+      </View>
+      <Icon name="chevron-forward" color={c.muted} size={18} />
+    </Pressable>
+  )
+}
+
 const s = StyleSheet.create({
   content: { padding: 24, paddingTop: 30, maxWidth: 700, width: '100%', alignSelf: 'center' },
   identity: {
@@ -539,6 +645,27 @@ const s = StyleSheet.create({
   },
   investmentImage: { width: 48, height: 64, borderRadius: 9, backgroundColor: c.line },
   investmentReturn: { width: 82, flexShrink: 1, alignItems: 'flex-end', gap: 5 },
+  callRow: {
+    minHeight: 76,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.line,
+  },
+  callIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    backgroundColor: c.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callStats: { flexDirection: 'row', gap: 34, padding: 16, borderRadius: 16, backgroundColor: c.surface },
+  callStatValue: { fontSize: 23, lineHeight: 29, color: c.lime },
   network: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.lime },
   credits: { fontSize: 11, color: c.muted, marginTop: 15, marginBottom: 25, lineHeight: 17 },

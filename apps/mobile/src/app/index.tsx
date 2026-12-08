@@ -20,6 +20,8 @@ import type { Post } from '../lib/data'
 import type { FeedFilter } from '../lib/catalog'
 import { Avatar, Button, Icon, Txt, type IconName } from '../components/ui'
 import { CommentsSheet, ConnectSheet, MarketSheet, Sheet } from '../components/sheets'
+import { PredictionSheet } from '../components/prediction-sheet'
+import type { PredictionView } from '../lib/predictions'
 import { Feed } from '../screens/feed'
 import { Discover } from '../screens/discover'
 import { Create } from '../screens/create'
@@ -59,6 +61,7 @@ export default function App() {
     }
   }, [])
   const [market, setMarket] = useState<Post | null>(null)
+  const [call, setCall] = useState<PredictionView | null>(null)
   const [portfolioRevision, setPortfolioRevision] = useState(0)
   const [marketChanged, setMarketChanged] = useState(false)
   const [discovery, setDiscovery] = useState<Post>()
@@ -83,12 +86,13 @@ export default function App() {
   }
   const [comments, setComments] = useState<Post | null>(null)
   const [connect, setConnect] = useState(false)
-  const { message, posts, following, toggleFollow } = useApp()
+  const { message, posts, following, toggleFollow, refresh: refreshFeed } = useApp()
   const wallet = useWallet()
   const openConnect = () => {
     if (marketChanged) setPortfolioRevision((value) => value + 1)
     setMarketChanged(false)
     setMarket(null)
+    setCall(null)
     setComments(null)
     setConnect(true)
   }
@@ -255,10 +259,11 @@ export default function App() {
                     onFilterChange={setFeedFilter}
                     onBack={showMarket}
                     onComments={setComments}
+                    onCall={setCall}
                     topInset={immersiveFeed ? insets.top : 0}
                     bottomInset={immersiveFeed ? insets.bottom + 60 : 0}
                     immersive={immersiveFeed}
-                    obscured={!!market || !!comments || connect || menu}
+                    obscured={!!market || !!call || !!comments || connect || menu}
                   />
                 ) : tab === 'Discover' ? (
                   <Discover onPost={watchPost} />
@@ -278,6 +283,7 @@ export default function App() {
                     onConnect={openConnect}
                     onFaucet={() => nav('Mint mock SKR')}
                     onPost={showMarket}
+                    onCall={setCall}
                     portfolioRevision={portfolioRevision}
                   />
                 )}
@@ -409,6 +415,17 @@ export default function App() {
           onClose={closeMarket}
           onConnect={openConnect}
           onConfirmed={() => setMarketChanged(true)}
+        />
+      )}
+      {call && (
+        <PredictionSheet
+          prediction={call}
+          onClose={() => setCall(null)}
+          onConnect={openConnect}
+          onConfirmed={() => {
+            setPortfolioRevision((value) => value + 1)
+            void refreshFeed()
+          }}
         />
       )}
       {comments && (

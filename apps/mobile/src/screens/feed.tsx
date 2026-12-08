@@ -18,13 +18,21 @@ import { colors as c } from '../lib/theme'
 import { Avatar, Icon, Txt, type IconName } from '../components/ui'
 import { FeedVideo, type PlaybackStatus } from '../components/feed-video'
 import { PostPager, type PostPagerHandle } from '../components/post-pager'
+import {
+  compactRemaining,
+  formatPercentBps,
+  normalizedPredictionPhase,
+  type PredictionView,
+} from '../lib/predictions'
 
 // Seeker's 1200 × 2670 portrait panel. Each swipe advances one full video.
 const SEEKER_ASPECT = 1200 / 2670
+const MODULE_STARTED_AT = Date.now()
 
 type FeedProps = {
   onBack: (post: Post) => void
   onComments: (post: Post) => void
+  onCall: (prediction: PredictionView) => void
   initialPost?: Post
   activePostId?: string
   onPostChange: (id: string) => void
@@ -38,6 +46,7 @@ type FeedProps = {
 export function Feed({
   onBack,
   onComments,
+  onCall,
   initialPost,
   activePostId,
   onPostChange,
@@ -48,7 +57,7 @@ export function Feed({
   immersive = false,
   obscured = false,
 }: FeedProps) {
-  const { posts, following } = useApp()
+  const { posts, following, predictions } = useApp()
   const { fontScale } = useWindowDimensions()
   const feedPosts = initialPost
     ? [
@@ -164,6 +173,8 @@ export function Feed({
               bottom={bottom}
               onBack={onBack}
               onComments={onComments}
+              prediction={predictions[list[index].id]}
+              onCall={onCall}
             />
           )}
           <View
@@ -331,14 +342,18 @@ function PostOverlay({
   bottom,
   onBack,
   onComments,
+  prediction,
+  onCall,
 }: {
   post: Post
   width: number
   bottom: number
   onBack: (post: Post) => void
   onComments: (post: Post) => void
+  prediction?: PredictionView
+  onCall: (prediction: PredictionView) => void
 }) {
-  const { liked, saved, toggleLike, toggleSave, notify } = useApp()
+  const { liked, saved, toggleLike, toggleSave, notify, offlinePreview } = useApp()
   const compact = width < 320
   return (
     <View testID="post-overlay" pointerEvents="box-none" style={StyleSheet.absoluteFill}>
@@ -362,7 +377,7 @@ function PostOverlay({
         <Action
           compact={compact}
           icon={liked.includes(post.id) ? 'heart' : 'heart-outline'}
-          label={formatCount(post.likes + (post.sample && liked.includes(post.id) ? 1 : 0))}
+          label={formatCount(post.likes + (offlinePreview && post.sample && liked.includes(post.id) ? 1 : 0))}
           a11y="Like post"
           selected={liked.includes(post.id)}
           color={liked.includes(post.id) ? c.pink : c.cream}
@@ -399,6 +414,7 @@ function PostOverlay({
         />
       </View>
       <View pointerEvents="box-none" style={[s.caption, { bottom: bottom + 14 }]}>
+        {prediction && <CallChip prediction={prediction} onPress={() => onCall(prediction)} />}
         <View pointerEvents="none" style={s.creator}>
           <Avatar letter={post.avatar} color={post.color} size={30} />
           <Txt testID="post-creator" numberOfLines={1} style={s.creatorName}>
@@ -443,6 +459,37 @@ function PostOverlay({
         </Txt>
       </View>
     </View>
+  )
+}
+function CallChip({ prediction, onPress }: { prediction: PredictionView; onPress: () => void }) {
+  const [now, setNow] = useState(MODULE_STARTED_AT)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+  const phase = normalizedPredictionPhase(prediction.phase)
+  const status =
+    phase === 'prediction'
+      ? `CALL IT · ${formatPercentBps(prediction.yesBps)} YES · ${compactRemaining(prediction.predictionClosesAt, now)}`
+      : phase === 'observation'
+        ? `LOCKED · ${formatPercentBps(prediction.yesBps)} YES · ${compactRemaining(prediction.observationEndsAt, now)}`
+        : phase === 'resolving'
+          ? 'REVIEW · CHECKING EVIDENCE'
+          : phase === 'void'
+            ? 'VOID · STAKES RETURNED'
+            : `RESULT · ${(prediction.outcome ?? 'pending').toUpperCase()}`
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open Clout Call. Crowd split ${formatPercentBps(prediction.yesBps)} yes.`}
+      onPress={onPress}
+      style={s.callChip}
+    >
+      <Icon name="flash" size={13} color={c.ink} />
+      <Txt numberOfLines={1} style={s.callChipText}>
+        {status}
+      </Txt>
+    </Pressable>
   )
 }
 function formatCount(value: number) {
@@ -552,6 +599,18 @@ const s = StyleSheet.create({
     paddingHorizontal: 4,
   },
   caption: { position: 'absolute', left: 16, right: 78, gap: 7 },
+  callChip: {
+    minHeight: 36,
+    maxWidth: '100%',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 11,
+    borderRadius: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: c.lime,
+  },
+  callChipText: { color: c.ink, fontSize: 11, lineHeight: 16, fontWeight: '900', flexShrink: 1 },
   creator: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   creatorName: { fontWeight: '700', fontSize: 14, flex: 1 },
   captionText: { fontSize: 15, lineHeight: 21, fontWeight: '600' },

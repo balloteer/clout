@@ -25,6 +25,7 @@ apps/mobile/android/
 apps/mobile/ios/
 .tooling/
 artifacts/
+target/
 *.log
 .DS_Store
 .vercel/

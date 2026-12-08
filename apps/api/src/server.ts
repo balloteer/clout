@@ -1,5 +1,6 @@
 import { createMarketService, createMockSkrFaucetAdapter, type TradeQuote } from '@clout/markets'
-import { Connection } from '@solana/web3.js'
+import { Keypair, Connection } from '@solana/web3.js'
+import { PredictionClient } from '@clout/predictions'
 import { createApp } from './app.js'
 import { MemoryRepository } from './memory.js'
 import { PostgresRepository } from './postgres.js'
@@ -16,6 +17,9 @@ import { parseTrustProxyHops } from './request-ip.js'
 import { parseAndroidAppIdentity } from './app-identity.js'
 import { resolveAllowedOrigins, resolveOrigin, resolveTrustProxyHops } from './runtime-config.js'
 import { SkrIdentityResolver } from './identity.js'
+import { MainnetSeekerVerifier } from './seeker.js'
+import { PredictionService } from './prediction-service.js'
+import { SolanaPredictionAdapter } from './prediction-adapter.js'
 
 const env = process.env
 const connected = env.CLOUT_MODE === 'connected'
@@ -114,6 +118,7 @@ const chain = tradingConfigured
       fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15000) }),
     })
   : undefined
+const mainnetIdentityRpc = env.SOLANA_MAINNET_SEEKER_RPC_URL ?? env.SOLANA_MAINNET_IDENTITY_RPC_URL
 const identity = env.SOLANA_MAINNET_IDENTITY_RPC_URL
   ? new SkrIdentityResolver(
       new Connection(env.SOLANA_MAINNET_IDENTITY_RPC_URL, {
@@ -123,7 +128,65 @@ const identity = env.SOLANA_MAINNET_IDENTITY_RPC_URL
       }),
     )
   : undefined
+const seeker = mainnetIdentityRpc ? new MainnetSeekerVerifier(mainnetIdentityRpc) : undefined
 // Transactions remain devnet-only. The optional mainnet client performs read-only .skr lookups.
+const predictionSecret = (name: string) => {
+  const encoded = env[name]
+  if (!encoded) throw new Error(`${name} is required when predictions are enabled.`)
+  const bytes = Buffer.from(encoded, 'base64')
+  if (bytes.length !== 64 || bytes.toString('base64') !== encoded)
+    throw new Error(`${name} must be a canonical base64 Solana keypair.`)
+  try {
+    return Keypair.fromSecretKey(bytes)
+  } finally {
+    bytes.fill(0)
+  }
+}
+let predictions: PredictionService | undefined
+if (env.PREDICTIONS_ENABLED === 'true') {
+  if (!connected || !tradingConfigured || !seeker || !env.PREDICTION_PROGRAM_ID)
+    throw new Error(
+      'Predictions require connected storage, devnet Test SKR, mainnet Seeker verification and PREDICTION_PROGRAM_ID.',
+    )
+  const gatekeeper = predictionSecret('PREDICTION_GATEKEEPER_SECRET_BASE64')
+  const resolver = predictionSecret('PREDICTION_RESOLVER_SECRET_BASE64')
+  const predictionClient = new PredictionClient({
+    cluster: 'devnet',
+    rpcUrl: env.SOLANA_DEVNET_RPC_URL!,
+    skrMint: env.SKR_DEVNET_MINT!,
+    programId: env.PREDICTION_PROGRAM_ID,
+    priorityFeeMicroLamports: Number(env.PREDICTION_PRIORITY_FEE_MICROLAMPORTS ?? 1_000),
+  })
+  const config = await predictionClient.readConfig('finalized')
+  const quoteDecimals = await predictionClient.readSkrMintDecimals('finalized')
+  const configuredQuoteDecimals = Number(env.SKR_DECIMALS ?? 6)
+  if (quoteDecimals !== configuredQuoteDecimals)
+    throw new Error('SKR_DECIMALS does not match the configured devnet Test SKR mint.')
+  if (config.gatekeeper !== gatekeeper.publicKey.toBase58())
+    throw new Error('Prediction gatekeeper secret does not match the deployed config.')
+  if (config.resolver !== resolver.publicKey.toBase58())
+    throw new Error('Prediction resolver secret does not match the deployed config.')
+  predictions = new PredictionService(
+    repository,
+    new SolanaPredictionAdapter(predictionClient, repository, gatekeeper, resolver, quoteDecimals),
+    seeker,
+  )
+}
+let predictionResolutionPromise: Promise<{ checked: number; resolved: number; failed: number }> | undefined
+const resolvePredictions = () => {
+  if (predictionResolutionPromise || !predictions)
+    return predictionResolutionPromise ?? Promise.resolve({ checked: 0, resolved: 0, failed: 0 })
+  predictionResolutionPromise = predictions
+    .resolveDue()
+    .then((result) => {
+      if (result.failed) console.error('Some due prediction markets remain unresolved.')
+      return result
+    })
+    .finally(() => {
+      predictionResolutionPromise = undefined
+    })
+  return predictionResolutionPromise
+}
 if (env.REWARDS_ENABLED === 'true')
   throw new Error('SGT rewards are unavailable in the devnet-only alpha. Use the bounded mock SKR faucet.')
 let faucet: FaucetService | undefined
@@ -192,23 +255,47 @@ const faucetTimer =
       }, 15000)
     : undefined
 faucetTimer?.unref()
-let reconciling = false
+let reconciliationPromise:
+  Promise<{ transactions: 'ok' | 'failed'; predictions?: 'ok' | 'failed' }> | undefined
+const recoverTransactionsAndPredictions = () => {
+  if (reconciliationPromise) return reconciliationPromise
+  reconciliationPromise = (async () => {
+    if (!markets || !chain) return { transactions: 'failed' as const }
+    const transactionResult = await reconcilePending(repository, markets, chain, predictions)
+    if (transactionResult.failed)
+      return {
+        transactions: 'failed' as const,
+        ...(predictions ? { predictions: 'failed' as const } : {}),
+      }
+    if (!predictions) return { transactions: 'ok' as const }
+    const predictionResult = await resolvePredictions()
+    return {
+      transactions: 'ok' as const,
+      predictions: predictionResult.failed ? ('failed' as const) : ('ok' as const),
+    }
+  })().finally(() => {
+    reconciliationPromise = undefined
+  })
+  return reconciliationPromise
+}
 const reconciliationTimer =
   !externallyScheduledRecovery && markets && chain
     ? setInterval(() => {
-        if (reconciling) return
-        reconciling = true
-        void reconcilePending(repository, markets, chain)
+        void recoverTransactionsAndPredictions()
           .then((result) => {
-            if (result.failed) console.error('Some transaction intents remain unreconciled.')
+            if (result.transactions === 'failed')
+              console.error('Some transaction intents remain unreconciled.')
+            else if (result.predictions === 'failed')
+              console.error('Some due prediction markets remain unresolved.')
           })
           .catch(() => console.error('Transaction reconciliation temporarily unavailable.'))
-          .finally(() => {
-            reconciling = false
-          })
       }, 15000)
     : undefined
 reconciliationTimer?.unref()
+if (!externallyScheduledRecovery && markets && chain)
+  void recoverTransactionsAndPredictions().catch(() =>
+    console.error('Initial transaction reconciliation temporarily unavailable.'),
+  )
 let uploadRecoveryPromise: Promise<void> | undefined
 let uploadRecoveryCursor: { createdAt: string; id: string } | undefined
 const recoverUploads = () => {
@@ -253,14 +340,6 @@ const runMaintenance = () => {
           if (result.failed) throw new Error('Faucet recovery was incomplete.')
         },
       ])
-    if (markets && chain)
-      jobs.push([
-        'transactions',
-        async () => {
-          const result = await reconcilePending(repository, markets, chain)
-          if (result.failed) throw new Error('Transaction recovery was incomplete.')
-        },
-      ])
     if (media?.inspectVideo)
       jobs.push([
         'uploads',
@@ -272,10 +351,23 @@ const runMaintenance = () => {
         },
       ])
     const results = await Promise.allSettled(jobs.map(([, run]) => run()))
-    const statuses = Object.fromEntries(
+    const statuses: Record<string, string> = Object.fromEntries(
       jobs.map(([name], index) => [name, results[index].status === 'fulfilled' ? 'ok' : 'failed']),
     )
-    const ok = results.every((result) => result.status === 'fulfilled')
+    if (markets && chain) {
+      try {
+        Object.assign(statuses, await recoverTransactionsAndPredictions())
+      } catch {
+        statuses.transactions = 'failed'
+        if (predictions) statuses.predictions = 'failed'
+      }
+    } else if (predictions) {
+      statuses.transactions = 'failed'
+      statuses.predictions = 'failed'
+    }
+    const ok =
+      results.every((result) => result.status === 'fulfilled') &&
+      Object.values(statuses).every((status) => status === 'ok')
     if (!ok)
       console.error('Maintenance recovery partially failed', {
         jobs: Object.entries(statuses)
@@ -307,6 +399,8 @@ const { server } = createApp({
   quoteDecimals: Number(env.SKR_DECIMALS ?? 6),
   chain,
   identity,
+  seeker,
+  predictions,
   maintenance: connected ? runMaintenance : undefined,
   maintenanceSecret: env.MAINTENANCE_SECRET,
 })
@@ -330,6 +424,8 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
       void (async () => {
         await uploadRecoveryPromise
         await maintenancePromise
+        await reconciliationPromise
+        await predictionResolutionPromise
         await repository.close()
         process.exit(0)
       })()

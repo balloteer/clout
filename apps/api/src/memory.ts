@@ -12,9 +12,15 @@ import {
   type Post,
   type PostSummary,
   type PositionHistory,
+  type PredictionEvidence,
+  type PredictionMarket,
+  type PredictionPosition,
   type Profile,
   type Repository,
+  type SeekerIdentityBinding,
   type Session,
+  type SocialAction,
+  type SocialIdentitySnapshot,
   type TransactionIntent,
 } from './domain.js'
 import { demoPosts, demoProfiles } from './fixtures.js'
@@ -23,6 +29,8 @@ export class MemoryRepository implements Repository {
   readonly challenges = new Map<string, Challenge>()
   readonly sessions = new Map<string, Session>()
   readonly profiles = new Map<string, Profile>()
+  readonly seekerIdentities = new Map<string, SeekerIdentityBinding>()
+  readonly seekerIdentityRecords = new Map<string, SeekerIdentityBinding>()
   readonly posts = new Map<string, Post>()
   readonly comments = new Map<string, Comment>()
   readonly likeRows = new Set<string>()
@@ -35,6 +43,10 @@ export class MemoryRepository implements Repository {
   readonly checkpoints = new Map<string, { signature: string; slot: number }>()
   readonly intents = new Map<string, TransactionIntent>()
   readonly quotes = new Map<string, Record<string, unknown>>()
+  readonly socialActions: SocialAction[] = []
+  readonly predictionMarkets = new Map<string, PredictionMarket>()
+  readonly predictionPositions = new Map<string, PredictionPosition>()
+  readonly predictionEvidence = new Map<string, PredictionEvidence>()
   private readonly uploadRecoveryChecks = new Map<string, number>()
   private uploadRecoverySequence = 0
 
@@ -82,6 +94,27 @@ export class MemoryRepository implements Repository {
   }
   async saveProfile(profile: Profile) {
     this.profiles.set(profile.wallet, profile)
+  }
+  async bindSeekerIdentity(binding: SeekerIdentityBinding) {
+    const record = this.seekerIdentityRecords.get(binding.sgtMint)
+    const canonical: SeekerIdentityBinding = {
+      ...binding,
+      verifiedAt: record?.verifiedAt ?? binding.verifiedAt,
+      moderationBlocked: (record?.moderationBlocked ?? false) || binding.moderationBlocked,
+    }
+    for (const [mint, prior] of this.seekerIdentities)
+      if (mint === binding.sgtMint || prior.wallet === binding.wallet) this.seekerIdentities.delete(mint)
+    this.seekerIdentityRecords.set(binding.sgtMint, structuredClone(canonical))
+    this.seekerIdentities.set(binding.sgtMint, structuredClone(canonical))
+    return structuredClone(canonical)
+  }
+  async clearSeekerIdentity(wallet: string, _checkedAt: string) {
+    for (const [mint, binding] of this.seekerIdentities)
+      if (binding.wallet === wallet) this.seekerIdentities.delete(mint)
+  }
+  async getSeekerIdentity(wallet: string) {
+    const binding = [...this.seekerIdentities.values()].find((row) => row.wallet === wallet)
+    return binding ? structuredClone(binding) : null
   }
   async listPosts(options?: { includeHidden?: boolean }) {
     return [...this.posts.values()]
@@ -155,13 +188,57 @@ export class MemoryRepository implements Repository {
   async listComments(postId: string) {
     return [...this.comments.values()].filter((row) => row.postId === postId).slice(-100)
   }
-  async addComment(comment: Comment) {
+  async addComment(comment: Comment, identitySnapshot?: SocialIdentitySnapshot) {
     this.comments.set(comment.id, comment)
+    const identity = await this.getSeekerIdentity(comment.wallet)
+    this.socialActions.push({
+      sequence: String(this.socialActions.length + 1),
+      id: randomUUID(),
+      postId: comment.postId,
+      wallet: comment.wallet,
+      sgtMint:
+        identitySnapshot !== undefined
+          ? identitySnapshot.sgtMint
+          : identity?.moderationBlocked
+            ? null
+            : (identity?.sgtMint ?? null),
+      kind: 'comment',
+      sourceId: comment.id,
+      bodyLength: [...comment.body.trim()].length,
+      policyVersion: 1,
+      verification:
+        identitySnapshot?.verification ??
+        (identity && !identity.moderationBlocked ? 'verified' : 'ineligible'),
+      createdAt: comment.createdAt,
+    })
   }
-  async setLike(postId: string, wallet: string, liked: boolean) {
+  async setLike(postId: string, wallet: string, liked: boolean, identitySnapshot?: SocialIdentitySnapshot) {
     const key = `${postId}:${wallet}`
+    const changed = liked ? !this.likeRows.has(key) : this.likeRows.has(key)
+    if (!changed) return
     if (liked) this.likeRows.add(key)
     else this.likeRows.delete(key)
+    const identity = await this.getSeekerIdentity(wallet)
+    this.socialActions.push({
+      sequence: String(this.socialActions.length + 1),
+      id: randomUUID(),
+      postId,
+      wallet,
+      sgtMint:
+        identitySnapshot !== undefined
+          ? identitySnapshot.sgtMint
+          : identity?.moderationBlocked
+            ? null
+            : (identity?.sgtMint ?? null),
+      kind: liked ? 'like' : 'unlike',
+      sourceId: null,
+      bodyLength: null,
+      policyVersion: 1,
+      verification:
+        identitySnapshot?.verification ??
+        (identity && !identity.moderationBlocked ? 'verified' : 'ineligible'),
+      createdAt: new Date(this.now()).toISOString(),
+    })
   }
   async likes(postId: string, wallet?: string) {
     return {
@@ -405,12 +482,39 @@ export class MemoryRepository implements Repository {
       .slice(0, 100)
       .map((event) => structuredClone(event))
   }
+  async listPredictionEvents(postId: string, startsAt: string, endsAt: string) {
+    return [...this.events.values()]
+      .filter(
+        (event) =>
+          event.postId === postId &&
+          ((!!event.observedAt && event.observedAt >= startsAt && event.observedAt < endsAt) ||
+            !event.observedAt),
+      )
+      .sort(
+        (a, b) =>
+          a.slot - b.slot ||
+          a.signature.localeCompare(b.signature) ||
+          a.instructionPath.localeCompare(b.instructionPath),
+      )
+      .map((event) => structuredClone(event))
+  }
   async putIntent(intent: TransactionIntent) {
     if (
       intent.kind === 'launch' &&
       [...this.intents.values()].some(
         (row) =>
           row.kind === 'launch' && row.postId === intent.postId && !['failed', 'expired'].includes(row.state),
+      )
+    )
+      return
+    if (
+      intent.kind === 'prediction-stake' &&
+      [...this.intents.values()].some(
+        (row) =>
+          row.kind === 'prediction-stake' &&
+          row.postId === intent.postId &&
+          row.envelope.sgtMint === intent.envelope.sgtMint &&
+          ['prepared', 'pending', 'confirmed'].includes(row.state),
       )
     )
       return
@@ -426,6 +530,41 @@ export class MemoryRepository implements Repository {
       ) ?? null
     )
   }
+  async getActivePredictionIntent(postId: string, sgtMint: string) {
+    return (
+      [...this.intents.values()].find(
+        (row) =>
+          row.kind === 'prediction-stake' &&
+          row.postId === postId &&
+          row.envelope.sgtMint === sgtMint &&
+          ['prepared', 'pending', 'confirmed'].includes(row.state),
+      ) ?? null
+    )
+  }
+  async listPredictionStakeIntents(postId: string, marketId: string, afterId: string, limit: number) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500)
+      throw new Error('Prediction intent page size is invalid.')
+    return [...this.intents.values()]
+      .filter(
+        (row) =>
+          row.id > afterId &&
+          row.kind === 'prediction-stake' &&
+          row.postId === postId &&
+          row.envelope.marketId === marketId,
+      )
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .slice(0, limit)
+      .map((row) => structuredClone(row))
+  }
+  async hasUnsettledPredictionTrades(postId: string, createdBefore: string) {
+    return [...this.intents.values()].some(
+      (intent) =>
+        intent.kind === 'trade' &&
+        intent.postId === postId &&
+        intent.createdAt < createdBefore &&
+        ['prepared', 'pending', 'confirmed'].includes(intent.state),
+    )
+  }
   async listUnsettledIntents() {
     return [...this.intents.values()]
       .filter((row) => ['prepared', 'pending', 'confirmed'].includes(row.state))
@@ -438,9 +577,118 @@ export class MemoryRepository implements Repository {
     Object.assign(intent, { state, signature })
     return true
   }
+  async registerIntentSignature(id: string, wallet: string, signature: string) {
+    const intent = this.intents.get(id)
+    if (!intent || intent.wallet !== wallet) return null
+    if (intent.signature && intent.signature !== signature) return null
+    if (intent.state === 'expired' || intent.state === 'failed') return null
+    if (!intent.signature) {
+      intent.signature = signature
+      intent.state = 'pending'
+    }
+    return structuredClone(intent)
+  }
   async attachMarket(postId: string, market: NonNullable<Post['market']>) {
     const post = this.posts.get(postId)
     if (post && !post.market) post.market = market
+  }
+  async listSocialActions(postId: string, endsAt: string) {
+    return this.socialActions
+      .filter((action) => action.postId === postId && action.createdAt < endsAt)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map((action) => structuredClone(action))
+  }
+  async putPredictionMarket(market: PredictionMarket) {
+    const prior = this.predictionMarkets.get(market.id)
+    if (
+      prior &&
+      (prior.postId !== market.postId ||
+        prior.onchainMarketId !== market.onchainMarketId ||
+        prior.onchainAddress !== market.onchainAddress ||
+        prior.postHash !== market.postHash ||
+        prior.rulesHash !== market.rulesHash ||
+        prior.creatorWallet !== market.creatorWallet ||
+        prior.creatorSgtMint !== market.creatorSgtMint ||
+        prior.creatorIdentityHash !== market.creatorIdentityHash ||
+        prior.metric !== market.metric ||
+        prior.target !== market.target ||
+        prior.backingThreshold !== market.backingThreshold ||
+        prior.predictionClosesAt !== market.predictionClosesAt ||
+        prior.observationStartsAt !== market.observationStartsAt ||
+        prior.observationEndsAt !== market.observationEndsAt ||
+        prior.minParticipantsPerSide !== market.minParticipantsPerSide ||
+        prior.minStake !== market.minStake ||
+        prior.maxStake !== market.maxStake ||
+        prior.quoteDecimals !== market.quoteDecimals ||
+        prior.policyVersion !== market.policyVersion ||
+        prior.queryVersion !== market.queryVersion)
+    )
+      throw new Error('Prediction market identity cannot change.')
+    this.predictionMarkets.set(market.id, structuredClone(market))
+  }
+  async getPredictionMarket(id: string) {
+    const market = this.predictionMarkets.get(id)
+    return market ? structuredClone(market) : null
+  }
+  async getPredictionMarketForPost(postId: string) {
+    const market = [...this.predictionMarkets.values()].find((row) => row.postId === postId)
+    return market ? structuredClone(market) : null
+  }
+  async listPredictionMarkets() {
+    return [...this.predictionMarkets.values()].map((market) => structuredClone(market))
+  }
+  async listPredictionMarketsForPosts(postIds: string[]) {
+    const ids = new Set(postIds)
+    return [...this.predictionMarkets.values()]
+      .filter((market) => ids.has(market.postId))
+      .map((market) => structuredClone(market))
+  }
+  async listDuePredictionMarkets(now: string) {
+    return [...this.predictionMarkets.values()]
+      .filter(
+        (market) =>
+          (market.phase === 'open' && market.predictionClosesAt <= now) ||
+          (market.phase === 'observing' && market.finalityGraceEndsAt <= now) ||
+          (market.phase === 'proposed' && !!market.challengeEndsAt && market.challengeEndsAt <= now),
+      )
+      .map((market) => structuredClone(market))
+  }
+  async putPredictionPosition(position: PredictionPosition) {
+    const key = `${position.marketId}:${position.sgtMint}`
+    const prior = this.predictionPositions.get(key)
+    if (prior && (prior.wallet !== position.wallet || prior.side !== position.side))
+      throw new Error('Prediction position identity and side cannot change.')
+    this.predictionPositions.set(key, structuredClone(position))
+  }
+  async getPredictionPosition(id: string, wallet: string) {
+    const position = [...this.predictionPositions.values()].find(
+      (row) => row.marketId === id && row.wallet === wallet,
+    )
+    return position ? structuredClone(position) : null
+  }
+  async getPredictionPositionForIdentity(id: string, sgtMint: string) {
+    const position = this.predictionPositions.get(`${id}:${sgtMint}`)
+    return position ? structuredClone(position) : null
+  }
+  async listPredictionPositions(id: string) {
+    return [...this.predictionPositions.values()]
+      .filter((row) => row.marketId === id)
+      .map((row) => structuredClone(row))
+  }
+  async listWalletPredictionPositions(wallet: string) {
+    return [...this.predictionPositions.values()]
+      .filter((row) => row.wallet === wallet)
+      .map((row) => structuredClone(row))
+  }
+  async putPredictionEvidence(evidence: PredictionEvidence) {
+    const prior = this.predictionEvidence.get(evidence.marketId)
+    if (prior && prior.evidenceHash !== evidence.evidenceHash)
+      throw new Error('Prediction evidence is immutable.')
+    this.predictionEvidence.set(evidence.marketId, structuredClone(evidence))
+  }
+  async getPredictionEvidence(id: string) {
+    const evidence = this.predictionEvidence.get(id)
+    return evidence ? structuredClone(evidence) : null
   }
   async putQuote(id: string, value: Record<string, unknown>) {
     this.quotes.set(id, value)

@@ -12,8 +12,9 @@ export type WalletState = {
   send: (
     transaction: string,
     minContextSlot: number,
-    beforeBroadcast: (signature: string) => Promise<void>,
+    beforeBroadcast: (signature: string, signedTransactionBase64: string) => Promise<void>,
   ) => Promise<string>
+  broadcastSigned: (transaction: string, minContextSlot: number) => Promise<string>
 }
 export const WalletContext = createContext<WalletState | null>(null)
 export function useWallet() {

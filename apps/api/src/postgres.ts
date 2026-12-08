@@ -14,9 +14,15 @@ import {
   type Post,
   type PostSummary,
   type PositionHistory,
+  type PredictionEvidence,
+  type PredictionMarket,
+  type PredictionPosition,
   type Profile,
   type Repository,
+  type SeekerIdentityBinding,
   type Session,
+  type SocialAction,
+  type SocialIdentitySnapshot,
   type TransactionIntent,
 } from './domain.js'
 
@@ -86,6 +92,59 @@ export class PostgresRepository implements Repository {
   async saveProfile(profile: Profile) {
     await this
       .sql`update public.profiles set data = ${this.sql.json(profile as unknown as postgres.JSONValue)} where wallet = ${profile.wallet}`
+  }
+  async bindSeekerIdentity(binding: SeekerIdentityBinding) {
+    return this.sql.begin(async (sql) => {
+      const prior = await sql`select wallet from private.seeker_identities
+        where sgt_mint = ${binding.sgtMint} or wallet = ${binding.wallet} for update`
+      const [record] = await sql`insert into private.seeker_identity_records
+        (sgt_mint, first_verified_at, moderation_blocked, data)
+        values (${binding.sgtMint}, ${binding.verifiedAt}, ${binding.moderationBlocked},
+          ${sql.json(binding as unknown as postgres.JSONValue)})
+        on conflict (sgt_mint) do update set
+          moderation_blocked = private.seeker_identity_records.moderation_blocked
+            or excluded.moderation_blocked,
+          data = private.seeker_identity_records.data || jsonb_build_object(
+            'moderationBlocked',
+            private.seeker_identity_records.moderation_blocked or excluded.moderation_blocked
+          )
+        returning first_verified_at, moderation_blocked`
+      const canonical: SeekerIdentityBinding = {
+        ...binding,
+        verifiedAt: new Date(record.first_verified_at).toISOString(),
+        moderationBlocked: record.moderation_blocked,
+      }
+      await sql`insert into private.seeker_identity_checks
+        (wallet, sgt_mint, verified, checked_at, data)
+        values (${binding.wallet}, ${binding.sgtMint}, true, ${binding.lastCheckedAt},
+          ${sql.json(canonical as unknown as postgres.JSONValue)})`
+      await sql`delete from private.seeker_identities
+        where sgt_mint = ${binding.sgtMint} or wallet = ${binding.wallet}`
+      await sql`insert into private.seeker_identities
+        (sgt_mint, wallet, verified_at, last_checked_at, data)
+        values (${binding.sgtMint}, ${binding.wallet}, ${canonical.verifiedAt}, ${binding.lastCheckedAt},
+          ${sql.json(canonical as unknown as postgres.JSONValue)})`
+      const displaced = prior.map((row) => row.wallet).filter((wallet) => wallet !== binding.wallet)
+      if (displaced.length)
+        await sql`update public.profiles set data = data || '{"seekerVerified":false}'::jsonb
+          where wallet = any(${displaced}::text[])`
+      return canonical
+    })
+  }
+  async clearSeekerIdentity(wallet: string, checkedAt: string) {
+    await this.sql.begin(async (sql) => {
+      await sql`insert into private.seeker_identity_checks
+        (wallet, sgt_mint, verified, checked_at, data)
+        values (${wallet}, null, false, ${checkedAt},
+          ${sql.json({ wallet, sgtMint: null, verified: false, checkedAt })})`
+      await sql`delete from private.seeker_identities where wallet = ${wallet}`
+      await sql`update public.profiles set data = data || '{"seekerVerified":false}'::jsonb
+        where wallet = ${wallet}`
+    })
+  }
+  async getSeekerIdentity(wallet: string): Promise<SeekerIdentityBinding | null> {
+    const [row] = await this.sql`select data from private.seeker_identities where wallet = ${wallet}`
+    return row?.data ?? null
   }
   async listPosts(options?: { includeHidden?: boolean }): Promise<Post[]> {
     return (
@@ -184,15 +243,70 @@ export class PostgresRepository implements Repository {
         .sql`select data from public.comments where post_id = ${postId} order by created_at desc limit 100`
     ).map((row) => row.data)
   }
-  async addComment(comment: Comment) {
-    await this
-      .sql`insert into public.comments (id, post_id, wallet, data, created_at) values (${comment.id}, ${comment.postId}, ${comment.wallet}, ${this.sql.json(comment as unknown as postgres.JSONValue)}, ${comment.createdAt})`
+  async addComment(comment: Comment, identitySnapshot?: SocialIdentitySnapshot) {
+    await this.sql.begin(async (sql) => {
+      await sql`insert into public.comments (id, post_id, wallet, data, created_at)
+        values (${comment.id}, ${comment.postId}, ${comment.wallet},
+          ${sql.json(comment as unknown as postgres.JSONValue)}, ${comment.createdAt})`
+      const [identity] =
+        identitySnapshot === undefined
+          ? await sql`select sgt_mint from private.seeker_identities
+            where wallet = ${comment.wallet} and coalesce((data->>'moderationBlocked')::boolean, false) = false`
+          : []
+      const action: SocialAction = {
+        sequence: '0',
+        id: randomUUID(),
+        postId: comment.postId,
+        wallet: comment.wallet,
+        sgtMint: identitySnapshot === undefined ? (identity?.sgt_mint ?? null) : identitySnapshot.sgtMint,
+        kind: 'comment',
+        sourceId: comment.id,
+        bodyLength: [...comment.body].length,
+        policyVersion: 1,
+        verification: identitySnapshot?.verification ?? (identity ? 'verified' : 'ineligible'),
+        createdAt: comment.createdAt,
+      }
+      await sql`insert into private.social_actions
+        (id, post_id, wallet, sgt_mint, kind, source_id, body_length, policy_version,
+          verification_status, created_at, data)
+        values (${action.id}, ${action.postId}, ${action.wallet}, ${action.sgtMint}, ${action.kind},
+          ${action.sourceId}, ${action.bodyLength}, ${action.policyVersion}, ${action.verification}, ${action.createdAt},
+          ${sql.json(action as unknown as postgres.JSONValue)})`
+    })
   }
-  async setLike(postId: string, wallet: string, liked: boolean) {
-    if (liked)
-      await this
-        .sql`insert into public.likes (post_id, wallet) values (${postId}, ${wallet}) on conflict do nothing`
-    else await this.sql`delete from public.likes where post_id = ${postId} and wallet = ${wallet}`
+  async setLike(postId: string, wallet: string, liked: boolean, identitySnapshot?: SocialIdentitySnapshot) {
+    await this.sql.begin(async (sql) => {
+      const changed = liked
+        ? await sql`insert into public.likes (post_id, wallet) values (${postId}, ${wallet})
+            on conflict do nothing returning post_id`
+        : await sql`delete from public.likes where post_id = ${postId} and wallet = ${wallet}
+            returning post_id`
+      if (!changed.length) return
+      const [identity] =
+        identitySnapshot === undefined
+          ? await sql`select sgt_mint from private.seeker_identities
+            where wallet = ${wallet} and coalesce((data->>'moderationBlocked')::boolean, false) = false`
+          : []
+      const action: SocialAction = {
+        sequence: '0',
+        id: randomUUID(),
+        postId,
+        wallet,
+        sgtMint: identitySnapshot === undefined ? (identity?.sgt_mint ?? null) : identitySnapshot.sgtMint,
+        kind: liked ? 'like' : 'unlike',
+        sourceId: null,
+        bodyLength: null,
+        policyVersion: 1,
+        verification: identitySnapshot?.verification ?? (identity ? 'verified' : 'ineligible'),
+        createdAt: new Date().toISOString(),
+      }
+      await sql`insert into private.social_actions
+        (id, post_id, wallet, sgt_mint, kind, source_id, body_length, policy_version,
+          verification_status, created_at, data)
+        values (${action.id}, ${action.postId}, ${action.wallet}, ${action.sgtMint}, ${action.kind},
+          null, null, ${action.policyVersion}, ${action.verification}, ${action.createdAt},
+          ${sql.json(action as unknown as postgres.JSONValue)})`
+    })
   }
   async likes(postId: string, wallet = '') {
     const [row] = await this
@@ -368,7 +482,15 @@ export class PostgresRepository implements Repository {
   async ingest(events: IndexedEvent[], checkpoint: { source: string; signature: string; slot: number }) {
     await this.sql.begin(async (sql) => {
       for (const event of events)
-        await sql`insert into private.indexed_events (signature, instruction_path, slot, wallet, post_id, finality, data) values (${event.signature}, ${event.instructionPath}, ${event.slot}, ${event.wallet}, ${event.postId}, ${event.finality}, ${sql.json(event as unknown as postgres.JSONValue)}) on conflict (signature, instruction_path) do update set finality = excluded.finality, data = excluded.data where indexed_events.finality <> 'finalized'`
+        await sql`insert into private.indexed_events
+          (signature, instruction_path, slot, wallet, post_id, finality, observed_at, sgt_mint, data)
+          values (${event.signature}, ${event.instructionPath}, ${event.slot}, ${event.wallet},
+            ${event.postId}, ${event.finality}, ${event.observedAt ?? null}, ${event.sgtMint ?? null},
+            ${sql.json(event as unknown as postgres.JSONValue)})
+          on conflict (signature, instruction_path) do update set
+            finality = excluded.finality, observed_at = excluded.observed_at,
+            sgt_mint = excluded.sgt_mint, data = excluded.data
+          where indexed_events.finality <> 'finalized'`
       await sql`insert into private.indexer_checkpoints (source, signature, slot) values (${checkpoint.source}, ${checkpoint.signature}, ${checkpoint.slot}) on conflict (source) do update set signature = excluded.signature, slot = excluded.slot where indexer_checkpoints.slot <= excluded.slot`
     })
   }
@@ -407,6 +529,15 @@ export class PostgresRepository implements Repository {
         .sql`select data from private.indexed_events where post_id = ${postId} order by slot desc, signature collate "C" desc, instruction_path collate "C" desc limit 100`
     ).map((row) => row.data)
   }
+  async listPredictionEvents(postId: string, startsAt: string, endsAt: string): Promise<IndexedEvent[]> {
+    return (
+      await this.sql`select data from private.indexed_events
+        where post_id = ${postId} and finality in ('confirmed', 'finalized')
+          and ((observed_at >= ${startsAt}::timestamptz and observed_at < ${endsAt}::timestamptz)
+            or observed_at is null)
+        order by slot, signature collate "C", instruction_path collate "C"`
+    ).map((row) => row.data)
+  }
   async putIntent(intent: TransactionIntent) {
     await this
       .sql`insert into private.transaction_intents (id, wallet, post_id, state, data) values (${intent.id}, ${intent.wallet}, ${intent.postId || null}, ${intent.state}, ${this.sql.json(intent as unknown as postgres.JSONValue)}) on conflict do nothing`
@@ -420,6 +551,39 @@ export class PostgresRepository implements Repository {
       .sql`select data from private.transaction_intents where post_id = ${postId} and data->>'kind' = 'launch' and state not in ('failed', 'expired') limit 1`
     return row?.data ?? null
   }
+  async getActivePredictionIntent(postId: string, sgtMint: string): Promise<TransactionIntent | null> {
+    const [row] = await this.sql`select data from private.transaction_intents
+      where post_id = ${postId} and data->>'kind' = 'prediction-stake'
+        and data #>> '{envelope,sgtMint}' = ${sgtMint}
+        and state in ('prepared', 'pending', 'confirmed') limit 1`
+    return row?.data ?? null
+  }
+  async listPredictionStakeIntents(
+    postId: string,
+    marketId: string,
+    afterId: string,
+    limit: number,
+  ): Promise<TransactionIntent[]> {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500)
+      throw new Error('Prediction intent page size is invalid.')
+    return (
+      await this.sql`select data from private.transaction_intents
+        where post_id = ${postId} and data->>'kind' = 'prediction-stake'
+          and data #>> '{envelope,marketId}' = ${marketId}
+          and id > ${afterId}::uuid
+        order by id limit ${limit}`
+    ).map((row) => row.data)
+  }
+  async hasUnsettledPredictionTrades(postId: string, createdBefore: string) {
+    const [row] = await this.sql`select exists(
+      select 1 from private.transaction_intents
+      where post_id = ${postId}
+        and data->>'kind' = 'trade'
+        and state in ('prepared', 'pending', 'confirmed')
+        and created_at < ${createdBefore}::timestamptz
+    ) waiting`
+    return row.waiting
+  }
   async listUnsettledIntents(): Promise<TransactionIntent[]> {
     return (
       await this
@@ -431,9 +595,141 @@ export class PostgresRepository implements Repository {
       .sql`update private.transaction_intents set state = ${state}, signature = ${signature}, data = data || ${this.sql.json({ state, signature })} where id = ${id} and state <> 'finalized' and (signature is null or signature = ${signature}) returning id`
     return rows.length === 1
   }
+  async registerIntentSignature(id: string, wallet: string, signature: string) {
+    return this.sql.begin(async (sql) => {
+      const [intent] = await sql`select state, signature, data from private.transaction_intents
+        where id = ${id} and wallet = ${wallet} for update`
+      if (!intent || (intent.signature && intent.signature !== signature)) return null
+      if (intent.state === 'expired' || intent.state === 'failed') return null
+      if (!intent.signature) {
+        const patch = { state: 'pending', signature }
+        const [updated] = await sql`update private.transaction_intents
+          set state = 'pending', signature = ${signature}, data = data || ${sql.json(patch)}
+          where id = ${id} and state = 'prepared' and signature is null returning data`
+        return (updated?.data ?? null) as TransactionIntent | null
+      }
+      return intent.data as TransactionIntent
+    }) as Promise<TransactionIntent | null>
+  }
   async attachMarket(postId: string, market: NonNullable<Post['market']>) {
     await this
       .sql`update public.posts set data = data || ${this.sql.json({ market })} where id = ${postId} and data->>'market' is null`
+  }
+  async listSocialActions(postId: string, endsAt: string): Promise<SocialAction[]> {
+    return (
+      await this.sql`select data || jsonb_build_object('sequence', sequence::text) as data
+        from private.social_actions where post_id = ${postId}
+        and created_at < ${endsAt}::timestamptz order by created_at, sequence`
+    ).map((row) => row.data)
+  }
+  async putPredictionMarket(market: PredictionMarket) {
+    const rows = await this.sql`insert into private.prediction_markets
+      (id, post_id, onchain_market_id, onchain_address, post_hash, rules_hash, quote_decimals,
+        creator_sgt_mint, creator_identity_hash, phase,
+        prediction_closes_at, observation_ends_at, data)
+      values (${market.id}, ${market.postId}, ${market.onchainMarketId}, ${market.onchainAddress},
+        ${market.postHash}, ${market.rulesHash}, ${market.quoteDecimals},
+        ${market.creatorSgtMint}, ${market.creatorIdentityHash},
+        ${market.phase}, ${market.predictionClosesAt},
+        ${market.observationEndsAt}, ${this.sql.json(market as unknown as postgres.JSONValue)})
+      on conflict (id) do update set phase = excluded.phase,
+        prediction_closes_at = excluded.prediction_closes_at,
+        observation_ends_at = excluded.observation_ends_at, data = excluded.data, updated_at = now()
+      where prediction_markets.post_id = excluded.post_id
+        and prediction_markets.onchain_market_id = excluded.onchain_market_id
+        and prediction_markets.onchain_address = excluded.onchain_address
+        and prediction_markets.post_hash = excluded.post_hash
+        and prediction_markets.rules_hash = excluded.rules_hash
+        and prediction_markets.quote_decimals = excluded.quote_decimals
+        and prediction_markets.creator_sgt_mint is not distinct from excluded.creator_sgt_mint
+        and prediction_markets.creator_identity_hash is not distinct from excluded.creator_identity_hash
+        and prediction_markets.data->>'creatorWallet' = excluded.data->>'creatorWallet'
+        and prediction_markets.data->>'metric' = excluded.data->>'metric'
+        and prediction_markets.data->>'target' = excluded.data->>'target'
+        and prediction_markets.data->>'backingThreshold' = excluded.data->>'backingThreshold'
+        and prediction_markets.data->>'predictionClosesAt' = excluded.data->>'predictionClosesAt'
+        and prediction_markets.data->>'observationStartsAt' = excluded.data->>'observationStartsAt'
+        and prediction_markets.data->>'observationEndsAt' = excluded.data->>'observationEndsAt'
+        and prediction_markets.data->>'minParticipantsPerSide' = excluded.data->>'minParticipantsPerSide'
+        and prediction_markets.data->>'minStake' = excluded.data->>'minStake'
+        and prediction_markets.data->>'maxStake' = excluded.data->>'maxStake'
+        and prediction_markets.data->>'quoteDecimals' = excluded.data->>'quoteDecimals'
+        and prediction_markets.data->>'policyVersion' = excluded.data->>'policyVersion'
+        and prediction_markets.data->>'queryVersion' = excluded.data->>'queryVersion'
+      returning id`
+    if (rows.length !== 1) throw new Error('Prediction market identity cannot change.')
+  }
+  async getPredictionMarket(id: string): Promise<PredictionMarket | null> {
+    const [row] = await this.sql`select data from private.prediction_markets where id = ${id}`
+    return row?.data ?? null
+  }
+  async getPredictionMarketForPost(postId: string): Promise<PredictionMarket | null> {
+    const [row] = await this.sql`select data from private.prediction_markets where post_id = ${postId}`
+    return row?.data ?? null
+  }
+  async listPredictionMarkets(): Promise<PredictionMarket[]> {
+    return (await this.sql`select data from private.prediction_markets order by created_at desc`).map(
+      (row) => row.data,
+    )
+  }
+  async listPredictionMarketsForPosts(postIds: string[]): Promise<PredictionMarket[]> {
+    if (!postIds.length) return []
+    return (
+      await this.sql`select data from private.prediction_markets where post_id = any(${postIds}::text[])`
+    ).map((row) => row.data)
+  }
+  async listDuePredictionMarkets(now: string): Promise<PredictionMarket[]> {
+    return (
+      await this.sql`select data from private.prediction_markets where
+        (phase = 'open' and prediction_closes_at <= ${now}::timestamptz)
+        or (phase = 'observing' and (data->>'finalityGraceEndsAt')::timestamptz <= ${now}::timestamptz)
+        or (phase = 'proposed' and (data->>'challengeEndsAt')::timestamptz <= ${now}::timestamptz)
+        order by observation_ends_at limit 100`
+    ).map((row) => row.data)
+  }
+  async putPredictionPosition(position: PredictionPosition) {
+    const rows = await this.sql`insert into private.prediction_positions
+      (market_id, sgt_mint, wallet, side, data)
+      values (${position.marketId}, ${position.sgtMint}, ${position.wallet}, ${position.side},
+        ${this.sql.json(position as unknown as postgres.JSONValue)})
+      on conflict (market_id, sgt_mint) do update set data = excluded.data, updated_at = now()
+      where prediction_positions.wallet = excluded.wallet and prediction_positions.side = excluded.side
+      returning market_id`
+    if (rows.length !== 1) throw new Error('Prediction position identity and side cannot change.')
+  }
+  async getPredictionPosition(id: string, wallet: string): Promise<PredictionPosition | null> {
+    const [row] = await this.sql`select data from private.prediction_positions
+      where market_id = ${id} and wallet = ${wallet}`
+    return row?.data ?? null
+  }
+  async getPredictionPositionForIdentity(id: string, sgtMint: string): Promise<PredictionPosition | null> {
+    const [row] = await this.sql`select data from private.prediction_positions
+      where market_id = ${id} and sgt_mint = ${sgtMint}`
+    return row?.data ?? null
+  }
+  async listPredictionPositions(id: string): Promise<PredictionPosition[]> {
+    return (await this.sql`select data from private.prediction_positions where market_id = ${id}`).map(
+      (row) => row.data,
+    )
+  }
+  async listWalletPredictionPositions(wallet: string): Promise<PredictionPosition[]> {
+    return (
+      await this.sql`select data from private.prediction_positions where wallet = ${wallet}
+        order by updated_at desc`
+    ).map((row) => row.data)
+  }
+  async putPredictionEvidence(evidence: PredictionEvidence) {
+    const rows = await this.sql`insert into private.prediction_evidence
+      (market_id, evidence_hash, canonical_json, data)
+      values (${evidence.marketId}, ${evidence.evidenceHash}, ${evidence.canonicalJson},
+        ${this.sql.json(evidence as unknown as postgres.JSONValue)})
+      on conflict (market_id) do update set data = prediction_evidence.data
+      where prediction_evidence.evidence_hash = excluded.evidence_hash returning market_id`
+    if (rows.length !== 1) throw new Error('Prediction evidence is immutable.')
+  }
+  async getPredictionEvidence(id: string): Promise<PredictionEvidence | null> {
+    const [row] = await this.sql`select data from private.prediction_evidence where market_id = ${id}`
+    return row?.data ?? null
   }
   async putQuote(id: string, value: Record<string, unknown>) {
     await this

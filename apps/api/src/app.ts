@@ -9,7 +9,7 @@ import {
   type BuiltTip,
 } from '@clout/markets'
 import { Connection, PublicKey } from '@solana/web3.js'
-import { AuthService, walletAddress } from './auth.js'
+import { AuthService, hashToken, walletAddress } from './auth.js'
 import {
   ApiError,
   newProfile,
@@ -17,6 +17,7 @@ import {
   type PostSummary,
   type Profile,
   type Repository,
+  type SocialIdentitySnapshot,
   type TransactionIntent,
 } from './domain.js'
 import { type MediaService, reconcileUpload, verifyStreamWebhook } from './media.js'
@@ -32,6 +33,11 @@ import { investmentHistory, MarketMetrics } from './market-metrics.js'
 import { isDemoActivityEvent } from './demo-activity.js'
 import { positionPerformance } from './portfolio.js'
 import { androidAssetLinks, type AndroidAppIdentity } from './app-identity.js'
+import type {
+  PredictionService,
+  PredictionTransactionEnvelope,
+  PredictionView,
+} from './prediction-service.js'
 
 export interface AppOptions {
   repository: Repository
@@ -44,6 +50,7 @@ export interface AppOptions {
   seeker?: SeekerVerifier
   identity?: IdentityResolver
   markets?: MarketService
+  predictions?: PredictionService
   chain?: Connection
   quoteMint?: string
   rewards?: RewardService
@@ -58,6 +65,15 @@ const text = (value: unknown, name: string, max = 280): string => {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > max)
     throw new ApiError(400, 'INVALID_INPUT', `${name} must contain 1–${max} characters.`)
   return value.trim()
+}
+const commentText = (value: unknown) => {
+  if (typeof value !== 'string')
+    throw new ApiError(400, 'INVALID_INPUT', 'Comment must contain 8–500 characters.')
+  const normalized = value.normalize('NFKC').replace(/\s+/gu, ' ').trim()
+  const length = [...normalized].length
+  if (length < 8 || length > 500)
+    throw new ApiError(400, 'INVALID_INPUT', 'Comment must contain 8–500 characters.')
+  return normalized
 }
 const toRecord = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -143,6 +159,54 @@ export function createApp(options: AppOptions) {
     await repository.saveProfile(resolved)
     return resolved
   }
+  const ensureSeekerIdentity = async (wallet: string) => {
+    if (!options.seeker)
+      throw new ApiError(503, 'VERIFICATION_UNAVAILABLE', 'Seeker verification is not configured yet.')
+    let eligibility: Awaited<ReturnType<SeekerVerifier['check']>>
+    try {
+      eligibility = await options.seeker.check(wallet)
+    } catch {
+      throw new ApiError(503, 'VERIFICATION_UNAVAILABLE', 'Seeker verification is temporarily unavailable.')
+    }
+    const checkedAt = new Date().toISOString()
+    const profile = await repository.ensureProfile(wallet)
+    profile.seekerVerified = eligibility.hasSGT
+    if (eligibility.hasSGT && eligibility.mintAddress) {
+      const prior = await repository.getSeekerIdentity(wallet)
+      const bound = await repository.bindSeekerIdentity({
+        wallet,
+        sgtMint: eligibility.mintAddress,
+        verifiedAt: prior?.sgtMint === eligibility.mintAddress ? prior.verifiedAt : checkedAt,
+        lastCheckedAt: checkedAt,
+        moderationBlocked: prior?.moderationBlocked ?? false,
+      })
+      if (bound.moderationBlocked) {
+        profile.seekerVerified = false
+        await repository.saveProfile(profile)
+        return null
+      }
+    } else await repository.clearSeekerIdentity(wallet, checkedAt)
+    await repository.saveProfile(profile)
+    return eligibility.mintAddress
+  }
+  const socialIdentity = async (wallet: string, postId: string): Promise<SocialIdentitySnapshot> => {
+    const prediction = (await repository.listPredictionMarketsForPosts([postId]))[0] ?? null
+    const requiresVerifiedCheck =
+      prediction !== null && prediction.phase !== 'finalized' && prediction.phase !== 'void'
+    if (!options.seeker && !requiresVerifiedCheck) return { sgtMint: null, verification: 'ineligible' }
+    try {
+      const sgtMint = await ensureSeekerIdentity(wallet)
+      return sgtMint ? { sgtMint, verification: 'verified' } : { sgtMint: null, verification: 'ineligible' }
+    } catch {
+      if (requiresVerifiedCheck)
+        throw new ApiError(
+          503,
+          'VERIFICATION_UNAVAILABLE',
+          'Seeker verification is temporarily unavailable. This action was not saved.',
+        )
+      return { sgtMint: null, verification: 'unavailable' }
+    }
+  }
   let readinessPromise: Promise<boolean> | undefined
   let readinessValue = false
   let readinessExpiresAt = 0
@@ -211,24 +275,37 @@ export function createApp(options: AppOptions) {
     if (!post.market) throw new ApiError(409, 'NO_MARKET', 'This post has no active market.')
     return { postId: post.id, ...post.market }
   }
-  const presentPost = async (post: Post, wallet?: string, summary?: PostSummary) => ({
-    ...post,
-    videoUrl:
-      post.videoUrl?.startsWith('/v1/samples/media/') || post.videoUrl?.startsWith('/v1/local-media/')
-        ? new URL(post.videoUrl, options.origin).toString()
-        : rebaseLoopbackSampleMedia(post.videoUrl, options.origin),
-    thumbnailUrl:
-      post.thumbnailUrl?.startsWith('/v1/samples/media/') || post.thumbnailUrl?.startsWith('/v1/local-media/')
-        ? new URL(post.thumbnailUrl, options.origin).toString()
-        : rebaseLoopbackSampleMedia(post.thumbnailUrl, options.origin),
-    creator: await presentProfile(
-      summary ? summary.creator : await repository.getProfile(post.creatorWallet),
-    ),
-    likes: summary ? summary.likes : await repository.likes(post.id, wallet),
-    commentCount: summary ? summary.commentCount : (await repository.listComments(post.id)).length,
-  })
+  const presentPost = async (
+    post: Post,
+    wallet?: string,
+    summary?: PostSummary,
+    hydratedPrediction?: PredictionView | null,
+  ) => {
+    const prediction =
+      hydratedPrediction === undefined && options.predictions
+        ? await options.predictions.forPost(post.id, wallet)
+        : (hydratedPrediction ?? null)
+    return {
+      ...post,
+      videoUrl:
+        post.videoUrl?.startsWith('/v1/samples/media/') || post.videoUrl?.startsWith('/v1/local-media/')
+          ? new URL(post.videoUrl, options.origin).toString()
+          : rebaseLoopbackSampleMedia(post.videoUrl, options.origin),
+      thumbnailUrl:
+        post.thumbnailUrl?.startsWith('/v1/samples/media/') ||
+        post.thumbnailUrl?.startsWith('/v1/local-media/')
+          ? new URL(post.thumbnailUrl, options.origin).toString()
+          : rebaseLoopbackSampleMedia(post.thumbnailUrl, options.origin),
+      creator: await presentProfile(
+        summary ? summary.creator : await repository.getProfile(post.creatorWallet),
+      ),
+      likes: summary ? summary.likes : await repository.likes(post.id, wallet),
+      commentCount: summary ? summary.commentCount : (await repository.listComments(post.id)).length,
+      ...(prediction ? { prediction } : {}),
+    }
+  }
   const saveIntent = async (
-    envelope: TransactionEnvelope,
+    envelope: TransactionEnvelope | PredictionTransactionEnvelope,
     kind: TransactionIntent['kind'],
     postId: string,
     requestedId?: string,
@@ -352,6 +429,7 @@ export function createApp(options: AppOptions) {
           quoteDecimals: options.quoteDecimals ?? 6,
           features: {
             trading: !!options.markets,
+            predictions: !!options.predictions,
             uploads: !!options.media,
             seekerVerification: !!options.seeker,
             rewards: !!options.rewards,
@@ -368,6 +446,16 @@ export function createApp(options: AppOptions) {
       }
       if (method === 'POST' && route === '/v1/auth/verify') {
         const result = await auth.verify(await body())
+        if (options.mode === 'connected') {
+          try {
+            if (!(await ensureSeekerIdentity(result.profile.wallet)))
+              throw new ApiError(403, 'SEEKER_REQUIRED', 'Only a Seeker wallet can connect to Clout.')
+          } catch (error) {
+            await repository.revokeSession(hashToken(result.token))
+            throw error
+          }
+          result.profile = (await repository.getProfile(result.profile.wallet))!
+        }
         result.profile = (await presentProfile(result.profile))!
         send(200, result)
         return
@@ -523,6 +611,12 @@ export function createApp(options: AppOptions) {
           posts.map((post) => post.id),
           session?.wallet,
         )
+        const predictions = options.predictions
+          ? await options.predictions.forPosts(
+              posts.map((post) => post.id),
+              session?.wallet,
+            )
+          : new Map<string, PredictionView>()
         send(200, {
           posts: await Promise.all(
             posts.map((post) =>
@@ -530,6 +624,7 @@ export function createApp(options: AppOptions) {
                 post,
                 session?.wallet,
                 summaries[post.id] ?? { creator: null, likes: { count: 0, liked: false }, commentCount: 0 },
+                predictions.get(post.id) ?? null,
               ),
             ),
           ),
@@ -582,13 +677,17 @@ export function createApp(options: AppOptions) {
         const post = await requirePost(commentsMatch[1])
         if (method === 'POST') {
           const wallet = requireWallet()
-          await repository.addComment({
-            id: randomUUID(),
-            postId: post.id,
-            wallet,
-            body: text((await body()).body, 'Comment', 500),
-            createdAt: new Date().toISOString(),
-          })
+          const identitySnapshot = await socialIdentity(wallet, post.id)
+          await repository.addComment(
+            {
+              id: randomUUID(),
+              postId: post.id,
+              wallet,
+              body: commentText((await body()).body),
+              createdAt: new Date().toISOString(),
+            },
+            identitySnapshot,
+          )
         }
         const comments = await repository.listComments(post.id)
         send(method === 'POST' ? 201 : 200, {
@@ -608,7 +707,8 @@ export function createApp(options: AppOptions) {
       if (likesMatch && (method === 'POST' || method === 'DELETE')) {
         const wallet = requireWallet()
         const post = await requirePost(likesMatch[1])
-        await repository.setLike(post.id, wallet, method === 'POST')
+        const identitySnapshot = await socialIdentity(wallet, post.id)
+        await repository.setLike(post.id, wallet, method === 'POST', identitySnapshot)
         send(200, await repository.likes(post.id, wallet))
         return
       }
@@ -708,22 +808,8 @@ export function createApp(options: AppOptions) {
       }
       if (method === 'POST' && route === '/v1/eligibility') {
         const wallet = requireWallet()
-        if (!options.seeker)
-          throw new ApiError(503, 'VERIFICATION_UNAVAILABLE', 'Seeker verification is not configured yet.')
-        let eligibility
-        try {
-          eligibility = await options.seeker.check(wallet)
-        } catch {
-          throw new ApiError(
-            503,
-            'VERIFICATION_UNAVAILABLE',
-            'Seeker verification is temporarily unavailable.',
-          )
-        }
-        const profile = await repository.ensureProfile(wallet)
-        profile.seekerVerified = eligibility.hasSGT
-        await repository.saveProfile(profile)
-        send(200, eligibility)
+        const mintAddress = await ensureSeekerIdentity(wallet)
+        send(200, { hasSGT: mintAddress !== null, mintAddress })
         return
       }
       if (method === 'GET' && route === '/v1/rewards/campaign') {
@@ -836,7 +922,15 @@ export function createApp(options: AppOptions) {
           return
         }
         const built = await marketService().buildTrade({ quoteId, owner: wallet })
-        send(201, await saveIntent(built, 'trade', built.quote.market.postId))
+        // The built quote is the authenticated post binding. Building does not
+        // persist or broadcast; verify before persisting an intent.
+        const identitySnapshot = await socialIdentity(wallet, built.quote.market.postId)
+        const eligibleBuilt = {
+          ...built,
+          sgtMint: identitySnapshot.sgtMint,
+          identityVerification: identitySnapshot.verification,
+        }
+        send(201, await saveIntent(eligibleBuilt, 'trade', built.quote.market.postId))
         return
       }
       if (method === 'POST' && route === '/v1/tips/build') {
@@ -951,9 +1045,77 @@ export function createApp(options: AppOptions) {
           throw new ApiError(400, 'INVALID_SIGNATURE', 'Invalid transaction signature.')
         if (intent.signature && intent.signature !== signature)
           throw new ApiError(409, 'SIGNATURE_MISMATCH', 'This request already tracks another signature.')
-        const result = await reconcileIntent(repository, marketService(), intent, signature, options.chain)
+        const result = await reconcileIntent(
+          repository,
+          options.markets,
+          intent,
+          signature,
+          options.chain,
+          options.predictions,
+        )
         if (result.status === 'confirmed') metrics.invalidate(intent.postId)
         send(200, result)
+        return
+      }
+      const intentSignatureMatch = route.match(/^\/v1\/intents\/([^/]+)\/signature$/)
+      if (method === 'POST' && intentSignatureMatch) {
+        const wallet = requireWallet()
+        const signature = text((await body()).signature, 'Signature', 88)
+        if (!/^[1-9A-HJ-NP-Za-km-z]{80,88}$/.test(signature))
+          throw new ApiError(400, 'INVALID_SIGNATURE', 'Invalid transaction signature.')
+        const intent = await repository.registerIntentSignature(intentSignatureMatch[1], wallet, signature)
+        if (!intent) {
+          const stored = await repository.getIntent(intentSignatureMatch[1])
+          if (!stored || stored.wallet !== wallet)
+            throw new ApiError(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found.')
+          throw new ApiError(409, 'SIGNATURE_MISMATCH', 'This request cannot track that signature.')
+        }
+        send(200, { intentId: intent.id, state: intent.state, signature: intent.signature })
+        return
+      }
+      if (method === 'GET' && route === '/v1/predictions/portfolio') {
+        const wallet = requireWallet()
+        if (!options.predictions)
+          throw new ApiError(503, 'PREDICTIONS_UNAVAILABLE', 'Predictions are not configured yet.')
+        send(200, await options.predictions.portfolio(wallet))
+        return
+      }
+      const predictionMatch = route.match(/^\/v1\/predictions\/([^/]+)$/)
+      if (method === 'GET' && predictionMatch) {
+        if (!options.predictions)
+          throw new ApiError(503, 'PREDICTIONS_UNAVAILABLE', 'Predictions are not configured yet.')
+        send(200, await options.predictions.view(predictionMatch[1], session?.wallet))
+        return
+      }
+      const predictionEvidenceMatch = route.match(/^\/v1\/predictions\/([^/]+)\/evidence$/)
+      if (method === 'GET' && predictionEvidenceMatch) {
+        if (!options.predictions)
+          throw new ApiError(503, 'PREDICTIONS_UNAVAILABLE', 'Predictions are not configured yet.')
+        send(200, await options.predictions.evidence(predictionEvidenceMatch[1]))
+        return
+      }
+      const predictionBuildMatch = route.match(/^\/v1\/predictions\/([^/]+)\/build$/)
+      if (method === 'POST' && predictionBuildMatch) {
+        const wallet = requireWallet()
+        if (!options.predictions)
+          throw new ApiError(503, 'PREDICTIONS_UNAVAILABLE', 'Predictions are not configured yet.')
+        const input = await body()
+        const side = input.side
+        if (side !== 'yes' && side !== 'no') throw new ApiError(400, 'INVALID_SIDE', 'Choose YES or NO.')
+        const amount = text(input.amount, 'Amount', 32)
+        const prediction = await options.predictions.view(predictionBuildMatch[1], wallet)
+        const built = await options.predictions.buildPrediction(predictionBuildMatch[1], wallet, side, amount)
+        send(201, await saveIntent(built, 'prediction-stake', prediction.postId, built.intentId))
+        return
+      }
+      const predictionClaimMatch = route.match(/^\/v1\/predictions\/([^/]+)\/claim\/build$/)
+      if (method === 'POST' && predictionClaimMatch) {
+        const wallet = requireWallet()
+        if (!options.predictions)
+          throw new ApiError(503, 'PREDICTIONS_UNAVAILABLE', 'Predictions are not configured yet.')
+        const prediction = await options.predictions.view(predictionClaimMatch[1], wallet)
+        const built = await options.predictions.buildClaim(predictionClaimMatch[1], wallet)
+        send(201, await saveIntent(built, 'prediction-claim', prediction.postId))
         return
       }
       const transactionMatch = route.match(/^\/v1\/transactions\/([^/]+)$/)

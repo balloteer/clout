@@ -318,7 +318,7 @@ function WalletMarketSheet({ post, onClose, onConnect, onConfirmed, initialSide 
     setError('')
     try {
       if (p.owner !== wallet.address) throw new Error('Connect the wallet that signed this transaction.')
-      const result = await confirmPending(p.owner)
+      const result = await confirmPending(p.owner, wallet)
       report(result, p.description ?? 'Wallet transaction')
       if (result.status === 'confirmed') {
         await refreshPortfolio().catch(() =>

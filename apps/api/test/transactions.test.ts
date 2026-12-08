@@ -11,8 +11,10 @@ function tradeIntent(): TransactionIntent {
     owner: 'buyer',
     lastValidBlockHeight: 100,
     messageBase64: 'exact-message',
+    sgtMint: 'mint-at-build-time',
+    identityVerification: 'verified',
     quote: { market: { baseMint: 'post-token', quoteMint: 'test-skr' } },
-  } as BuiltTrade
+  } as unknown as BuiltTrade
   return {
     id: 'intent',
     wallet: 'buyer',
@@ -52,6 +54,8 @@ test('confirmed trades use verified deltas and only finalized history earns earl
   assert.equal((await repository.getEvents('buyer'))[0].baseAmount, '900')
   assert.equal((await repository.getEvents('buyer'))[0].quoteAmount, '100')
   assert.equal((await repository.getEvents('buyer'))[0].finality, 'confirmed')
+  assert.equal((await repository.getEvents('buyer'))[0].sgtMint, 'mint-at-build-time')
+  assert.equal((await repository.getEvents('buyer'))[0].identityVerification, 'verified')
   finalized = true
   await reconcileIntent(repository, markets, intent, 'signature', chain)
   assert.equal((await repository.getEvents('buyer')).length, 1)

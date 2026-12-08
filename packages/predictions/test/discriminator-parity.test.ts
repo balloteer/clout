@@ -49,9 +49,7 @@ const leU32 = (value: number) => {
 }
 
 async function idl(): Promise<Idl> {
-  return JSON.parse(
-    await readFile(new URL('../idl/clout_predictions.json', import.meta.url), 'utf8'),
-  ) as Idl
+  return JSON.parse(await readFile(new URL('../idl/clout_predictions.json', import.meta.url), 'utf8')) as Idl
 }
 
 test('every instruction discriminator matches the generated Anchor 1.x IDL', async () => {
@@ -129,7 +127,11 @@ test('every instruction discriminator matches the generated Anchor 1.x IDL', asy
     assert.deepEqual([...built.data.subarray(0, 8)], instruction.discriminator)
     assert.equal(built.keys.length, instruction.accounts.length, `${instruction.name} account count`)
     instruction.accounts.forEach((account, index) => {
-      assert.equal(built.keys[index]?.isSigner, account.signer === true, `${instruction.name}.${account.name} signer`)
+      assert.equal(
+        built.keys[index]?.isSigner,
+        account.signer === true,
+        `${instruction.name}.${account.name} signer`,
+      )
       assert.equal(
         built.keys[index]?.isWritable,
         account.writable === true,
@@ -175,10 +177,7 @@ test('every instruction discriminator matches the generated Anchor 1.x IDL', asy
       gatekeeper.publicKey,
       new PublicKey(market),
       derivePosition(market, identity),
-      getAssociatedTokenAddressSync(
-        new PublicKey(mint),
-        payer.publicKey,
-      ),
+      getAssociatedTokenAddressSync(new PublicKey(mint), payer.publicKey),
       deriveVault(market),
       deriveVaultAuthority(market),
       new PublicKey(mint),
@@ -239,11 +238,7 @@ test('every instruction discriminator matches the generated Anchor 1.x IDL', asy
       Buffer.from([0]),
       leU64(1n),
     ]),
-    propose_resolution: Buffer.concat([
-      INSTRUCTION_DISCRIMINATORS.proposeResolution,
-      leU64(11n),
-      bytes32(5),
-    ]),
+    propose_resolution: Buffer.concat([INSTRUCTION_DISCRIMINATORS.proposeResolution, leU64(11n), bytes32(5)]),
     finalize_resolution: INSTRUCTION_DISCRIMINATORS.finalizeResolution,
     void_market: Buffer.concat([INSTRUCTION_DISCRIMINATORS.voidMarket, bytes32(6)]),
     claim: INSTRUCTION_DISCRIMINATORS.claim,

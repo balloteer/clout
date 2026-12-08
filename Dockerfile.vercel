@@ -12,10 +12,12 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json
 COPY packages/markets/package.json packages/markets/package.json
+COPY packages/predictions/package.json packages/predictions/package.json
 COPY packages/shared/package.json packages/shared/package.json
 RUN npm ci --omit=dev \
       --workspace @clout/api \
       --workspace @clout/markets \
+      --workspace @clout/predictions \
       --workspace @clout/shared \
       --include-workspace-root=false \
       --ignore-scripts \
@@ -25,6 +27,7 @@ COPY apps/api/src apps/api/src
 COPY apps/mobile/assets/media apps/mobile/assets/media
 COPY apps/mobile/src/lib/curated-content.json apps/mobile/src/lib/curated-content.json
 COPY packages/markets/src packages/markets/src
+COPY packages/predictions/src packages/predictions/src
 COPY packages/shared/src packages/shared/src
 COPY scripts/db-tls.mjs scripts/db-tls.mjs
 COPY supabase/certs/prod-ca-2021.crt supabase/certs/prod-ca-2021.crt
