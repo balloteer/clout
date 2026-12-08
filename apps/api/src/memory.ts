@@ -631,9 +631,15 @@ export class MemoryRepository implements Repository {
     return market ? structuredClone(market) : null
   }
   async getPredictionMarketForPost(postId: string) {
-    const market = [...this.predictionMarkets.values()].find(
-      (row) => row.postId === postId && !row.postRemoved,
-    )
+    const market = [...this.predictionMarkets.values()]
+      .filter((row) => row.postId === postId && !row.postRemoved)
+      .sort((left, right) => {
+        const byClose = Date.parse(right.predictionClosesAt) - Date.parse(left.predictionClosesAt)
+        if (byClose) return byClose
+        const leftId = BigInt(left.onchainMarketId)
+        const rightId = BigInt(right.onchainMarketId)
+        return rightId < leftId ? -1 : rightId > leftId ? 1 : 0
+      })[0]
     return market ? structuredClone(market) : null
   }
   async listPredictionMarkets() {
@@ -641,9 +647,19 @@ export class MemoryRepository implements Repository {
   }
   async listPredictionMarketsForPosts(postIds: string[]) {
     const ids = new Set(postIds)
-    return [...this.predictionMarkets.values()]
-      .filter((market) => ids.has(market.postId) && !market.postRemoved)
-      .map((market) => structuredClone(market))
+    const latest = new Map<string, PredictionMarket>()
+    for (const market of this.predictionMarkets.values()) {
+      if (!ids.has(market.postId) || market.postRemoved) continue
+      const prior = latest.get(market.postId)
+      if (
+        !prior ||
+        market.predictionClosesAt > prior.predictionClosesAt ||
+        (market.predictionClosesAt === prior.predictionClosesAt &&
+          BigInt(market.onchainMarketId) > BigInt(prior.onchainMarketId))
+      )
+        latest.set(market.postId, market)
+    }
+    return [...latest.values()].map((market) => structuredClone(market))
   }
   async listDuePredictionMarkets(now: string) {
     return [...this.predictionMarkets.values()]

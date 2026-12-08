@@ -8,6 +8,7 @@ import { FAUCET_MIGRATION } from './db-faucet.mjs'
 import { UPLOAD_RECOVERY_MIGRATION } from './db-upload-recovery.mjs'
 import {
   PREDICTION_MIGRATION,
+  PREDICTION_SUCCESSOR_MIGRATION,
   STORAGE_MIGRATION,
   assertPredictionMigrationSafe,
   inspectPredictionGuards,
@@ -47,6 +48,7 @@ test('prediction helper detects partial and drifted schema and verifies protecte
     FAUCET_MIGRATION,
     UPLOAD_RECOVERY_MIGRATION,
     PREDICTION_MIGRATION,
+    PREDICTION_SUCCESSOR_MIGRATION,
   ]
   try {
     await db.exec('create role anon; create role authenticated;')
@@ -63,19 +65,23 @@ test('prediction helper detects partial and drifted schema and verifies protecte
       FAUCET_MIGRATION,
       UPLOAD_RECOVERY_MIGRATION,
       STORAGE_MIGRATION,
+      PREDICTION_MIGRATION,
     ])
       await db.query('insert into supabase_migrations.schema_migrations values($1)', [name.split('_')[0]])
     const inspect = async () => ({
-      snapshot: await inspectDatabase(sql, predictionTables, PREDICTION_MIGRATION),
+      snapshot: await inspectDatabase(sql, predictionTables, PREDICTION_SUCCESSOR_MIGRATION),
       guards: await inspectPredictionGuards(sql),
     })
     const status = (state) => assertPredictionMigrationSafe(state.snapshot, state.guards)
+    await db.exec(
+      'drop index private.transaction_intents_prediction_recovery_idx; drop index private.transaction_intents_prediction_trade_wait_idx',
+    )
     assert.equal(status(await inspect()), 'ready')
     await db.exec(files.at(-1))
     const partial = await inspect()
     assert.throws(() => status(partial), /Partial/)
     await db.query('insert into supabase_migrations.schema_migrations values($1)', [
-      PREDICTION_MIGRATION.split('_')[0],
+      PREDICTION_SUCCESSOR_MIGRATION.split('_')[0],
     ])
     const complete = await inspect()
     assert.equal(status(complete), 'already-applied')

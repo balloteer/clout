@@ -54,6 +54,21 @@ export const predictionFeedPostIds = [
   ...bundledPredictionPostIds,
 ] as const
 
+/**
+ * Stable database identity for a projected market. The three submission
+ * markets keep their deployed IDs; successor markets include their immutable
+ * on-chain ID so an older market for the same post can remain queryable.
+ */
+export function predictionProjectionId(postId: string, onchainMarketId: string) {
+  if (!predictionFeedPostIds.some((reviewedPostId) => reviewedPostId === postId))
+    throw new Error('postId is not in the reviewed prediction feed.')
+  if (!/^(0|[1-9]\d*)$/.test(onchainMarketId))
+    throw new Error('onchainMarketId must be a canonical unsigned integer.')
+  return predictionDemoPostIds.some((demoPostId) => demoPostId === postId)
+    ? `prediction-${postId}`
+    : `prediction-${postId}-market-${onchainMarketId}`
+}
+
 const CALIBRATION_DOMAIN = 'clout:target-calibration:v1\0'
 
 function finiteInteger(value: number, name: string, minimum = 0) {

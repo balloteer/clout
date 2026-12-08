@@ -44,6 +44,7 @@ export type PredictionView = {
   quoteDecimals: number
   demo: boolean
   outcome: PredictionOutcome
+  currentValue?: number | string | null
   observedValue: number | string | null
   evidenceHash: string | null
   targetCalibration?: {
@@ -133,6 +134,28 @@ export function predictionCountdown(view: PredictionView, now = Date.now()) {
   return { label: 'Result', remaining: view.outcome ? view.outcome.toUpperCase() : 'resolved' }
 }
 
+export function predictionMetricLabel(metric: PredictionView['metric']) {
+  if (metric === 'likes' || metric === 'unique_likers') return 'Eligible likes'
+  if (metric === 'comments' || metric === 'unique_commenters') return 'Eligible comments'
+  if (metric === 'backers' || metric === 'qualified_backers') return 'Qualified backers'
+  if (metric === 'momentum') return 'Momentum'
+  return metric.replaceAll('_', ' ')
+}
+
+export function predictionProgress(
+  view: Pick<PredictionView, 'currentValue' | 'observedValue' | 'target' | 'metric'>,
+) {
+  const current = finiteNonNegative(view.currentValue ?? view.observedValue)
+  const target = finitePositive(view.target)
+  if (current === null || target === null) return null
+  return {
+    current,
+    target,
+    metricLabel: predictionMetricLabel(view.metric),
+    progressBps: Math.min(10_000, Math.round((current / target) * 10_000)),
+  }
+}
+
 export function exactPredictionRule(view: PredictionView) {
   const target = `${view.target}`
   const backingThreshold = displayPredictionAtomic(view.backingThreshold, view.quoteDecimals)
@@ -155,6 +178,17 @@ function displayPredictionAtomic(value: string, decimals: number) {
   const base = 10n ** BigInt(decimals)
   const fraction = (raw % base).toString().padStart(decimals, '0').replace(/0+$/, '')
   return `${raw / base}${fraction ? `.${fraction}` : ''}`
+}
+
+function finiteNonNegative(value: number | string | null | undefined) {
+  if (value === null || value === undefined || value === '') return null
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
+function finitePositive(value: number | string) {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
 
 export function remainingStakeCapacity(view: PredictionView) {

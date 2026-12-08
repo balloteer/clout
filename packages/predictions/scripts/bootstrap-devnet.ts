@@ -25,6 +25,7 @@ import {
   predictionIdentityHash,
   predictionDemoPostIds,
   predictionFeedPostIds,
+  predictionProjectionId,
   predictionQuestion,
   shouldInitializeMissingConfig,
   sourcePostPublisher,
@@ -495,6 +496,7 @@ async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
   const positions = []
   const markets = []
   for (const [marketIndex, planned] of manifest.markets.entries()) {
+    const projectionId = predictionProjectionId(planned.postId, planned.marketId)
     const market = await client.readMarket(planned.address, 'finalized')
     assertMarket(market, planned)
     const vault = await getAccount(
@@ -522,7 +524,7 @@ async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
       )
         throw new Error(`${planned.postId}: demo position ${walletIndex + 1} is missing or invalid.`)
       positions.push({
-        marketId: `prediction-${planned.postId}`,
+        marketId: projectionId,
         wallet: position.owner,
         sgtMint: demoIdentity,
         side: position.side,
@@ -534,7 +536,7 @@ async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
       })
     }
     markets.push({
-      id: `prediction-${planned.postId}`,
+      id: projectionId,
       postId: planned.postId,
       onchainMarketId: planned.marketId,
       onchainAddress: planned.address,

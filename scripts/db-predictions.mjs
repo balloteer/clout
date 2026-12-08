@@ -20,6 +20,7 @@ import { UPLOAD_RECOVERY_MIGRATION } from './db-upload-recovery.mjs'
 
 export const STORAGE_MIGRATION = '20261014034917_supabase_video_storage.sql'
 export const PREDICTION_MIGRATION = '20261207000000_prediction_markets.sql'
+export const PREDICTION_SUCCESSOR_MIGRATION = '20261208000000_prediction_market_successors.sql'
 export const predictionTables = [
   'private.seeker_identity_records',
   'private.seeker_identities',
@@ -35,13 +36,15 @@ const priorMigrations = [
   FAUCET_MIGRATION,
   UPLOAD_RECOVERY_MIGRATION,
   STORAGE_MIGRATION,
+  PREDICTION_MIGRATION,
 ]
-const migrationFiles = [...priorMigrations, PREDICTION_MIGRATION]
+const migrationFiles = [...priorMigrations, PREDICTION_SUCCESSOR_MIGRATION]
 const expectedIndexes = [
   ['indexed_events_prediction_resolution_idx', false, true],
   ['posts_market_base_mint_unique_idx', true, true],
   ['posts_market_dbc_pool_unique_idx', true, true],
   ['prediction_markets_due_idx', false, false],
+  ['prediction_markets_post_latest_idx', false, false],
   ['prediction_positions_wallet_idx', false, false],
   ['seeker_identities_wallet_idx', false, false],
   ['seeker_identity_checks_wallet_idx', false, false],
@@ -97,6 +100,22 @@ export async function inspectPredictionGuards(sql) {
       exists(select 1 from pg_constraint where conrelid=to_regclass('private.prediction_markets')
         and conname='prediction_quote_decimals_range' and contype='c' and convalidated)
         as quote_decimals_range,
+      exists(select 1 from pg_constraint where conrelid=to_regclass('private.prediction_markets')
+        and conname='prediction_markets_post_id_key' and contype='u' and convalidated)
+        as post_id_unique_constraint,
+      coalesce((select position('marketId' in pg_get_indexdef(i.indexrelid)) > 0
+        from pg_index i join pg_class c on c.oid=i.indexrelid
+        join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='private'
+          and c.relname='transaction_intents_one_prediction_per_identity_idx'),false)
+        as intent_market_scoped,
+      coalesce((select position('post_id' in pg_get_indexdef(i.indexrelid)) > 0
+        and position('prediction_closes_at' in pg_get_indexdef(i.indexrelid)) > 0
+        and position('created_at' in pg_get_indexdef(i.indexrelid)) > 0
+        from pg_index i join pg_class c on c.oid=i.indexrelid
+        join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='private' and c.relname='prediction_markets_post_latest_idx'),false)
+        as latest_market_index,
       to_regprocedure('private.reject_social_action_mutation()') is not null as function_present,
       coalesce((select not p.prosecdef
         and not has_function_privilege('anon',p.oid,'EXECUTE')
@@ -126,6 +145,9 @@ export async function inspectPredictionGuards(sql) {
       socialLedgerColumns: guards.social_ledger_columns,
       identityPolicyColumns: guards.identity_policy_columns,
       quoteDecimalsRange: guards.quote_decimals_range,
+      postIdUniqueConstraint: guards.post_id_unique_constraint,
+      intentMarketScoped: guards.intent_market_scoped,
+      latestMarketIndex: guards.latest_market_index,
       functionPresent: guards.function_present,
       functionRestricted: guards.function_restricted,
       appendOnlyTrigger: guards.append_only_trigger,
@@ -139,6 +161,14 @@ const expectedIndexSnapshot = expectedIndexes.map(([name, unique, partial]) => (
   partial,
   valid: true,
 }))
+const baseIndexSnapshot = expectedIndexSnapshot.filter(
+  (index) => index.name !== 'prediction_markets_post_latest_idx',
+)
+const legacyBaseIndexSnapshot = baseIndexSnapshot.filter(
+  (index) =>
+    index.name !== 'transaction_intents_prediction_recovery_idx' &&
+    index.name !== 'transaction_intents_prediction_trade_wait_idx',
+)
 
 export function assertPredictionMigrationSafe(snapshot, guards) {
   const expectedVersions = priorMigrations.map((name) => name.split('_')[0]).sort()
@@ -148,49 +178,58 @@ export function assertPredictionMigrationSafe(snapshot, guards) {
     throw new SetupError('Prediction migration prerequisites are missing; no writes performed.')
   if (snapshot.privateClientAccess)
     throw new SetupError('Private schema client access requires review; no writes performed.')
-  const artifactsPresent =
-    guards.indexes.length > 0 ||
-    guards.indexedEventColumns ||
-    guards.frozenMarketColumns ||
-    guards.socialLedgerColumns ||
-    guards.identityPolicyColumns ||
-    guards.quoteDecimalsRange ||
-    guards.functionPresent ||
+  const protectedTables =
+    snapshot.targetTables.length === predictionTables.length &&
+    snapshot.targetTables.every(
+      (table) =>
+        table.rls &&
+        !table.anonRead &&
+        !table.anonWrite &&
+        !table.authenticatedRead &&
+        !table.authenticatedWrite,
+    )
+  const sharedGuards =
+    guards.indexedEventColumns &&
+    guards.frozenMarketColumns &&
+    guards.socialLedgerColumns &&
+    guards.identityPolicyColumns &&
+    guards.quoteDecimalsRange &&
+    guards.functionRestricted &&
     guards.appendOnlyTrigger
   if (snapshot.migrationApplied) {
     if (
-      snapshot.targetTables.length !== predictionTables.length ||
-      snapshot.targetTables.some(
-        (table) =>
-          !table.rls ||
-          table.anonRead ||
-          table.anonWrite ||
-          table.authenticatedRead ||
-          table.authenticatedWrite,
-      ) ||
+      !protectedTables ||
       JSON.stringify(guards.indexes) !== JSON.stringify(expectedIndexSnapshot) ||
-      !guards.indexedEventColumns ||
-      !guards.frozenMarketColumns ||
-      !guards.socialLedgerColumns ||
-      !guards.identityPolicyColumns ||
-      !guards.quoteDecimalsRange ||
-      !guards.functionRestricted ||
-      !guards.appendOnlyTrigger
+      !sharedGuards ||
+      guards.postIdUniqueConstraint ||
+      !guards.intentMarketScoped ||
+      !guards.latestMarketIndex
     )
       throw new SetupError('Prediction schema/security drift; no writes performed.')
     return 'already-applied'
   }
-  if (snapshot.targetTables.length || artifactsPresent)
-    throw new SetupError(
-      'Partial prediction schema exists without migration history. Inspect it before applying.',
+  if (
+    protectedTables &&
+    sharedGuards &&
+    guards.postIdUniqueConstraint &&
+    !guards.intentMarketScoped &&
+    !guards.latestMarketIndex &&
+    [baseIndexSnapshot, legacyBaseIndexSnapshot].some(
+      (indexes) => JSON.stringify(guards.indexes) === JSON.stringify(indexes),
     )
-  return 'ready'
+  )
+    return 'ready'
+  if (snapshot.targetTables.length || guards.indexes.length || guards.functionPresent)
+    throw new SetupError(
+      'Partial successor prediction schema exists without migration history. Inspect it before applying.',
+    )
+  throw new SetupError('Prediction base schema is missing; no writes performed.')
 }
 
 export async function main(args = process.argv.slice(2)) {
   if (args.length === 1 && args[0] === '--help') {
     console.log(
-      'Read-only prediction schema check: node --env-file=apps/api/.env.local scripts/db-predictions.mjs\nAppend --apply to apply only the reviewed prediction migration after all prior migrations. Target: qsboauxywnuhitlpmojw.',
+      'Read-only prediction schema check: node --env-file=apps/api/.env.local scripts/db-predictions.mjs\nAppend --apply to apply only the reviewed successor-market migration after all prior migrations. Target: qsboauxywnuhitlpmojw.',
     )
     return
   }
@@ -205,7 +244,8 @@ export async function main(args = process.argv.slice(2)) {
       content: await readFile(join(root, 'supabase/migrations', name), 'utf8'),
     })),
   )
-  const prediction = files.at(-1).content
+  const prediction = files.find((file) => file.name === PREDICTION_MIGRATION).content
+  const successor = files.at(-1).content
   const parsedTables = [...prediction.matchAll(/^create table (private\.[a-z_]+)\s*\(/gim)]
     .map((match) => match[1])
     .sort()
@@ -213,7 +253,7 @@ export async function main(args = process.argv.slice(2)) {
     throw new SetupError('Prediction migration table list changed; review before applying.')
   const sql = connection(target.url)
   const inspect = async () => ({
-    snapshot: await inspectDatabase(sql, predictionTables, PREDICTION_MIGRATION),
+    snapshot: await inspectDatabase(sql, predictionTables, PREDICTION_SUCCESSOR_MIGRATION),
     guards: await inspectPredictionGuards(sql),
   })
   const readiness = (state) => assertPredictionMigrationSafe(state.snapshot, state.guards)
@@ -230,8 +270,8 @@ export async function main(args = process.argv.slice(2)) {
         {
           projectRef: PROJECT_REF,
           readOnly: true,
-          migration: PREDICTION_MIGRATION,
-          migrationSha256: createHash('sha256').update(prediction).digest('hex'),
+          migration: PREDICTION_SUCCESSOR_MIGRATION,
+          migrationSha256: createHash('sha256').update(successor).digest('hex'),
           readiness: status,
           tables: before.snapshot.targetTables,
           guards: before.guards,
@@ -260,7 +300,13 @@ export async function main(args = process.argv.slice(2)) {
       await runCli(push, target, workspace)
       if (readiness(await inspect()) !== 'already-applied')
         throw new SetupError('Post-migration verification failed. Keep prediction markets disabled.')
-      console.log(JSON.stringify({ projectRef: PROJECT_REF, applied: PREDICTION_MIGRATION, verified: true }))
+      console.log(
+        JSON.stringify({
+          projectRef: PROJECT_REF,
+          applied: PREDICTION_SUCCESSOR_MIGRATION,
+          verified: true,
+        }),
+      )
     } finally {
       await rm(workspace, { recursive: true, force: true })
     }

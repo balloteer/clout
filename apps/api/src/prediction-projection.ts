@@ -13,6 +13,7 @@ import {
   calibratePredictionTarget,
   predictionFeedPostIds,
   predictionIdentityHash,
+  predictionProjectionId,
   sourcePostPublisher,
   sourcePublisherWalletIdentity,
 } from '../../../packages/predictions/scripts/bootstrap-plan.js'
@@ -314,7 +315,7 @@ function parseMarket(value: unknown, index: number): DemoProjectionMarket {
   ))
     throw new Error(`markets[${index}] has invalid windows.`)
   if (
-    item.id !== `prediction-${postId}` ||
+    item.id !== predictionProjectionId(postId, onchainMarketId) ||
     item.creatorWallet !== sourcePostPublisher.wallet ||
     item.creatorSgtMint !== sourcePublisherWalletIdentity ||
     item.creatorIdentityHash !== predictionIdentityHash(sourcePublisherWalletIdentity) ||
@@ -361,9 +362,7 @@ function parseMarket(value: unknown, index: number): DemoProjectionMarket {
 
 function parsePosition(value: unknown, index: number): DemoProjectionPosition {
   const item = record(value, `positions[${index}]`)
-  const marketId = string(item.marketId, `positions[${index}].marketId`)
-  if (!POST_IDS.some((postId) => marketId === `prediction-${postId}`))
-    throw new Error(`positions[${index}] references an unknown market.`)
+  string(item.marketId, `positions[${index}].marketId`)
   exactKeys(item, POSITION_KEYS, `positions[${index}]`)
   const wallet = address(item.wallet, `positions[${index}].wallet`)
   const sgtMint = string(item.sgtMint, `positions[${index}].sgtMint`)

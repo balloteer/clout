@@ -104,6 +104,8 @@ export interface PredictionView {
   quoteDecimals: number
   demo: boolean
   outcome: PredictionMarket['outcome']
+  /** Live eligible metric value through the current observation cutoff. */
+  currentValue: number | null
   observedValue: number | null
   evidenceHash: string | null
   targetCalibration: NonNullable<PredictionMarket['rules']>['targetCalibration'] | null
@@ -182,6 +184,7 @@ export class PredictionService {
       quoteDecimals: market.quoteDecimals,
       demo: market.demo,
       outcome: market.outcome,
+      currentValue: market.observedValue,
       observedValue: market.observedValue,
       evidenceHash: market.evidenceHash,
       targetCalibration: market.rules?.targetCalibration ?? null,
@@ -207,7 +210,32 @@ export class PredictionService {
   async view(id: string, wallet?: string): Promise<PredictionView> {
     const market = await this.repository.getPredictionMarket(id)
     if (!market) throw new ApiError(404, 'PREDICTION_NOT_FOUND', 'Prediction market not found.')
-    return this.viewOf(market, wallet ? await this.repository.getPredictionPosition(id, wallet) : null)
+    const [position, currentValue] = await Promise.all([
+      wallet ? this.repository.getPredictionPosition(id, wallet) : Promise.resolve(null),
+      this.currentValue(market),
+    ])
+    return { ...this.viewOf(market, position), currentValue }
+  }
+
+  private async currentValue(market: PredictionMarket) {
+    if (market.observedValue !== null) return market.observedValue
+    const now = new Date(this.now()).toISOString()
+    if (now <= market.observationStartsAt) return 0
+    const cutoff = now < market.observationEndsAt ? now : market.observationEndsAt
+    const [positions, actions, events] = await Promise.all([
+      this.repository.listPredictionPositions(market.id),
+      this.repository.listSocialActions(market.postId, cutoff),
+      this.repository.listPredictionEvents(market.postId, market.observationStartsAt, cutoff),
+    ])
+    return buildPredictionEvidence({
+      market,
+      positions,
+      actions,
+      events,
+      // Coverage affects final settlement only. The live counter is explicitly
+      // provisional and can still be displayed while evidence is arriving.
+      coverageComplete: true,
+    }).observedValue
   }
 
   async forPost(postId: string, wallet?: string) {

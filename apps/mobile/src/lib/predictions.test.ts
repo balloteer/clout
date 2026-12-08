@@ -7,6 +7,8 @@ import {
   maximumPredictionStake,
   normalizePredictionPortfolio,
   predictionCountdown,
+  predictionMetricLabel,
+  predictionProgress,
   type PredictionView,
 } from './predictions'
 
@@ -75,4 +77,21 @@ test('portfolio aliases and exact momentum rules remain explicit', () => {
     /eligible likes \+ 3× eligible 8\+ character commenters \+ 8× eligible backers/,
   )
   assert.doesNotMatch(exactPredictionRule(view), /probability/i)
+})
+
+test('live progress uses the current value and caps only the visual percentage', () => {
+  assert.deepEqual(predictionProgress({ ...view, currentValue: 64 }), {
+    current: 64,
+    target: 100,
+    metricLabel: 'Momentum',
+    progressBps: 6400,
+  })
+  assert.deepEqual(predictionProgress({ ...view, currentValue: 125 }), {
+    current: 125,
+    target: 100,
+    metricLabel: 'Momentum',
+    progressBps: 10000,
+  })
+  assert.equal(predictionProgress({ ...view, currentValue: null }), null)
+  assert.equal(predictionMetricLabel('unique_commenters'), 'Eligible comments')
 })

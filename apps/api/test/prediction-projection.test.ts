@@ -13,7 +13,9 @@ import {
   judgeDemoCaller,
   calibratePredictionTarget,
   predictionDemoPostIds,
+  predictionFeedPostIds,
   predictionIdentityHash,
+  predictionProjectionId,
   sourcePostPublisher,
   sourcePublisherWalletIdentity,
 } from '../../../packages/predictions/scripts/bootstrap-plan.js'
@@ -28,6 +30,21 @@ import type { Post, PredictionMarket, PredictionPosition } from '../src/domain.j
 const posts = predictionDemoPostIds
 const mint = Keypair.generate().publicKey
 const wallets = Array.from({ length: 4 }, () => Keypair.generate().publicKey)
+
+test('successor projections preserve original IDs and namespace later on-chain markets', () => {
+  assert.equal(
+    predictionProjectionId(predictionDemoPostIds[0], '6'),
+    `prediction-${predictionDemoPostIds[0]}`,
+  )
+  assert.equal(
+    predictionProjectionId(predictionFeedPostIds[3], '10'),
+    `prediction-${predictionFeedPostIds[3]}-market-10`,
+  )
+  assert.notEqual(
+    predictionProjectionId(predictionFeedPostIds[3], '10'),
+    `prediction-${predictionFeedPostIds[3]}`,
+  )
+})
 
 function fixture() {
   const chainMarkets = new Map<string, PredictionMarketAccount>()

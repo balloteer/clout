@@ -11,6 +11,8 @@ import {
   maximumPredictionStake,
   normalizedPredictionPhase,
   predictionCountdown,
+  predictionMetricLabel,
+  predictionProgress,
   predictionResult,
   type PredictionSide,
   type PredictionView,
@@ -88,9 +90,19 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
     }
   }
 
+  async function refreshProgress() {
+    if (!API_URL) return
+    const next = await api<PredictionView>(`/v1/predictions/${view.id}`)
+    setView(next)
+    if (next.position) setSide(next.position.side)
+  }
+
   useEffect(() => {
     let active = true
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    const timer = setInterval(() => {
+      setNow(Date.now())
+      void refreshProgress().catch(() => undefined)
+    }, 30_000)
     const initialRefresh = setTimeout(() => {
       void refresh()
         .catch((reason) => active && setError(reason instanceof Error ? reason.message : 'Call unavailable.'))
@@ -433,6 +445,7 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
             {displayAtomic(estimatePredictionPayout(view, view.position.side, '0').toString(), decimals)} SKR
           </Txt>
           <Txt style={s.small}>One call per verified Seeker for this post.</Txt>
+          <LiveProgress view={view} countdown={countdown} />
         </View>
       ) : phase !== 'prediction' ? (
         <View style={s.resultCard}>
@@ -460,11 +473,14 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
             <Txt style={s.small}>Observed value · {String(view.observedValue)}</Txt>
           )}
           {view.position && (
-            <Txt style={s.position}>
-              You called {view.position.side.toUpperCase()} with{' '}
-              {displayAtomic(view.position.stake, decimals)} SKR
-              {result ? ` · ${result.toUpperCase()}` : ''}
-            </Txt>
+            <>
+              <Txt style={s.position}>
+                You called {view.position.side.toUpperCase()} with{' '}
+                {displayAtomic(view.position.stake, decimals)} SKR
+                {result ? ` · ${result.toUpperCase()}` : ''}
+              </Txt>
+              <LiveProgress view={view} countdown={countdown} />
+            </>
           )}
           {!!view.evidenceHash && (
             <Pressable
@@ -521,6 +537,64 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
       )}
       <Txt style={s.alpha}>Early alpha · Solana devnet · Mock SKR has no monetary value.</Txt>
     </Sheet>
+  )
+}
+
+function LiveProgress({
+  view,
+  countdown,
+}: {
+  view: PredictionView
+  countdown: ReturnType<typeof predictionCountdown>
+}) {
+  const progress = predictionProgress(view)
+  const callSide = view.position?.side
+  const leadingSide = progress ? (progress.current >= progress.target ? 'yes' : 'no') : null
+  const callAhead = !!callSide && callSide === leadingSide
+  const metricLabel = progress?.metricLabel ?? predictionMetricLabel(view.metric)
+  const target = progress?.target ?? view.target
+  const progressPercent = progress ? Math.round(progress.progressBps / 100) : 0
+
+  return (
+    <View style={s.liveProgress}>
+      <View style={s.progressHeader}>
+        <View style={s.liveLabel}>
+          <View style={s.liveDot} />
+          <Txt style={s.label}>Live progress</Txt>
+        </View>
+        <Txt style={s.progressTime}>
+          {countdown.label} · {countdown.remaining}
+        </Txt>
+      </View>
+      <View style={s.progressNumbers}>
+        <Txt style={s.progressMetric}>{metricLabel}</Txt>
+        <Txt display style={s.progressValue}>
+          {progress ? progress.current : '—'} / {target}
+          {progress ? ` · ${formatPercentBps(progress.progressBps)}` : ''}
+        </Txt>
+      </View>
+      <View
+        accessibilityLabel={`${metricLabel} progress`}
+        accessibilityRole="progressbar"
+        accessibilityValue={{ min: 0, max: 100, now: progress ? progressPercent : undefined }}
+        style={s.progressTrack}
+      >
+        <View
+          style={[
+            s.progressFill,
+            { width: `${progressPercent}%`, backgroundColor: leadingSide === 'yes' ? c.lime : c.pink },
+          ]}
+        />
+      </View>
+      <Txt
+        accessibilityLiveRegion="polite"
+        style={[s.progressStatus, { color: progress ? (callAhead ? c.lime : c.orange) : c.muted }]}
+      >
+        {progress && callSide
+          ? `Your ${callSide.toUpperCase()} call is ${callAhead ? 'ahead' : 'behind'} right now`
+          : 'Checking the latest verified activity…'}
+      </Txt>
+    </View>
   )
 }
 
@@ -657,6 +731,25 @@ const s = StyleSheet.create({
   },
   result: { fontSize: 31, lineHeight: 38 },
   position: { fontSize: 13, fontWeight: '700' },
+  liveProgress: {
+    gap: 8,
+    padding: 12,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.ink,
+    marginTop: 4,
+  },
+  progressHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  liveLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.lime },
+  progressTime: { color: c.muted, fontSize: 9, flexShrink: 1, textAlign: 'right' },
+  progressNumbers: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
+  progressMetric: { color: c.muted, fontSize: 11 },
+  progressValue: { color: c.cream, fontSize: 18 },
+  progressTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: c.line },
+  progressFill: { height: '100%', borderRadius: 4 },
+  progressStatus: { fontSize: 11, fontWeight: '800' },
   evidence: { fontSize: 10, lineHeight: 16, color: c.muted, flexShrink: 1, maxWidth: '100%' },
   disclosure: {
     flexDirection: 'row',

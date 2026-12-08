@@ -68,6 +68,25 @@ const market = (patch: Partial<PredictionMarket> = {}): PredictionMarket => ({
   ...patch,
 })
 
+test('post market lookup selects the newest successor and retains legacy history by ID', async () => {
+  const repository = new MemoryRepository(false)
+  const legacy = market({
+    id: 'legacy-call',
+    onchainMarketId: '1',
+    predictionClosesAt: '2029-01-01T00:00:00.000Z',
+  })
+  const successor = market({ id: 'successor-call', onchainMarketId: '10' })
+  await repository.putPredictionMarket(successor)
+  await repository.putPredictionMarket(legacy)
+
+  assert.equal((await repository.getPredictionMarketForPost(legacy.postId))?.id, successor.id)
+  assert.deepEqual(
+    (await repository.listPredictionMarketsForPosts([legacy.postId])).map(({ id }) => id),
+    [successor.id],
+  )
+  assert.equal((await repository.getPredictionMarket(legacy.id))?.id, legacy.id)
+})
+
 test('mint-keyed moderation survives clearing and rebinding the wallet', async () => {
   const repository = new MemoryRepository(false)
   const verifiedAt = '2029-01-01T00:00:00.000Z'
@@ -103,6 +122,35 @@ test('read views stop showing an open call as soon as its close time passes', as
   )
   assert.equal((await service.view('call-1')).phase, 'observing')
   assert.equal((await service.forPosts(['big-buck-bunny'])).get('big-buck-bunny')?.phase, 'observing')
+})
+
+test('prediction detail reports live eligible progress without publishing final evidence', async () => {
+  const repository = new MemoryRepository(false)
+  await repository.putPredictionMarket(market())
+  repository.socialActions.push({
+    sequence: '1',
+    id: 'eligible-like',
+    postId: 'big-buck-bunny',
+    wallet: eligibleWallet,
+    sgtMint: eligibleMint,
+    kind: 'like',
+    sourceId: null,
+    bodyLength: null,
+    policyVersion: 1,
+    verification: 'verified',
+    createdAt: '2030-01-01T00:05:00.000Z',
+  })
+  const service = new PredictionService(
+    repository,
+    {} as PredictionAdapter,
+    { check: async () => ({ hasSGT: true, mintAddress: mint }) },
+    () => Date.parse('2030-01-01T00:10:00.000Z'),
+  )
+
+  const view = await service.view('call-1')
+  assert.equal(view.currentValue, 1)
+  assert.equal(view.observedValue, null)
+  assert.equal(await repository.getPredictionEvidence('call-1'), null)
 })
 
 test('demo markets use their frozen curator identity without rewriting catalog ownership', async () => {
