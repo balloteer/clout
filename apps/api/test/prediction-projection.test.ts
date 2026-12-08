@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Keypair, PublicKey } from '@solana/web3.js'
@@ -10,6 +11,8 @@ import {
 } from '@clout/predictions'
 import {
   judgeDemoCaller,
+  calibratePredictionTarget,
+  predictionDemoPostIds,
   predictionIdentityHash,
   sourcePostPublisher,
   sourcePublisherWalletIdentity,
@@ -22,7 +25,7 @@ import {
 } from '../src/prediction-projection.js'
 import type { Post, PredictionMarket, PredictionPosition } from '../src/domain.js'
 
-const posts = ['x-2098379694240338135', 'x-1991160618393506023', 'x-2094722038090871169']
+const posts = predictionDemoPostIds
 const mint = Keypair.generate().publicKey
 const wallets = Array.from({ length: 4 }, () => Keypair.generate().publicKey)
 
@@ -39,7 +42,37 @@ function fixture() {
       index
     ] as PredictionMarketAccount['metric']
     const postHash = String(index + 1).repeat(64)
-    const rulesHash = String(index + 4).repeat(64)
+    const calibration = calibratePredictionTarget({
+      postId,
+      metric,
+      observationSeconds: observationEnd - predictionClose,
+      baseline: {
+        source: 'projection-fixture',
+        windowSeconds: 100,
+        eligibleAudience: 24,
+        uniqueLikers: 8,
+        uniqueCommenters: 4,
+        qualifiedBackers: 2,
+      },
+    })
+    const rules = {
+      version: 1 as const,
+      metric,
+      target: calibration.target,
+      backingThreshold: index === 0 ? 10 : 0,
+      predictionClose,
+      observationStart: predictionClose,
+      observationEnd,
+      finalityGraceSeconds: 10,
+      challengeDelaySeconds: 10,
+      stakeMin: '5000000',
+      stakeCap: '100000000',
+      minParticipantsPerSide: 2,
+      policyVersion: 1,
+      queryVersion: 'clout-prediction-v1',
+      targetCalibration: calibration,
+    }
+    const rulesHash = createHash('sha256').update(JSON.stringify(rules)).digest('hex')
     const market: PredictionMarketAccount = {
       address: onchainAddress,
       version: 1,
@@ -50,7 +83,7 @@ function fixture() {
       postHash,
       rulesHash,
       metric,
-      target: String(10 + index),
+      target: String(calibration.target),
       backingThreshold: index === 0 ? '10000000' : '0',
       predictionClose: String(predictionClose),
       observationStart: String(predictionClose),
@@ -101,6 +134,7 @@ function fixture() {
       onchainAddress,
       postHash,
       rulesHash,
+      rules,
       creatorWallet: sourcePostPublisher.wallet,
       creatorSgtMint: sourcePublisherWalletIdentity,
       creatorIdentityHash: predictionIdentityHash(sourcePublisherWalletIdentity),
@@ -108,7 +142,7 @@ function fixture() {
       sourcePostPublisher,
       title: `Question ${index + 1}`,
       metric: metric.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`),
-      target: 10 + index,
+      target: calibration.target,
       backingThreshold: market.backingThreshold,
       phase: 'open',
       predictionClosesAt: new Date(predictionClose * 1_000).toISOString(),

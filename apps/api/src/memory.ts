@@ -631,7 +631,9 @@ export class MemoryRepository implements Repository {
     return market ? structuredClone(market) : null
   }
   async getPredictionMarketForPost(postId: string) {
-    const market = [...this.predictionMarkets.values()].find((row) => row.postId === postId)
+    const market = [...this.predictionMarkets.values()].find(
+      (row) => row.postId === postId && !row.postRemoved,
+    )
     return market ? structuredClone(market) : null
   }
   async listPredictionMarkets() {
@@ -640,7 +642,7 @@ export class MemoryRepository implements Repository {
   async listPredictionMarketsForPosts(postIds: string[]) {
     const ids = new Set(postIds)
     return [...this.predictionMarkets.values()]
-      .filter((market) => ids.has(market.postId))
+      .filter((market) => ids.has(market.postId) && !market.postRemoved)
       .map((market) => structuredClone(market))
   }
   async listDuePredictionMarkets(now: string) {

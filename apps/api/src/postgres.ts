@@ -664,7 +664,8 @@ export class PostgresRepository implements Repository {
     return row?.data ?? null
   }
   async getPredictionMarketForPost(postId: string): Promise<PredictionMarket | null> {
-    const [row] = await this.sql`select data from private.prediction_markets where post_id = ${postId}`
+    const [row] = await this.sql`select data from private.prediction_markets where post_id = ${postId}
+      and data->'postRemoved' is distinct from 'true'::jsonb`
     return row?.data ?? null
   }
   async listPredictionMarkets(): Promise<PredictionMarket[]> {
@@ -675,7 +676,8 @@ export class PostgresRepository implements Repository {
   async listPredictionMarketsForPosts(postIds: string[]): Promise<PredictionMarket[]> {
     if (!postIds.length) return []
     return (
-      await this.sql`select data from private.prediction_markets where post_id = any(${postIds}::text[])`
+      await this.sql`select data from private.prediction_markets where post_id = any(${postIds}::text[])
+        and data->'postRemoved' is distinct from 'true'::jsonb`
     ).map((row) => row.data)
   }
   async listDuePredictionMarkets(now: string): Promise<PredictionMarket[]> {

@@ -1,6 +1,16 @@
 # Devnet prediction bootstrap
 
-The bootstrap creates three Test SKR markets and four real escrowed demo positions on each market. It writes signed transaction journals and the database projection under the ignored `.tooling/devnet/predictions/` directory. The script is idempotent and uses finalized onchain state for verification.
+The bootstrap creates three Test SKR markets and four real escrowed demo positions on each market. It writes signed transaction journals and the database projection under the ignored `.tooling/devnet/predictions-successor/` directory. The script is idempotent and uses finalized onchain state for verification. The separate successor directory preserves the immutable legacy markets and their real user positions.
+
+New manifests calibrate each target from the reviewed first-party Clout seed cohort with `clout-target-v1`. The baseline, predictive mean, uncertainty band, projected eligible audience, and deterministic offset are frozen into the rules hash. Deterministic display likes and preview comments are presentation data only: they create no eligible action rows and never enter calibration or finalized evidence. Existing version-1 manifests remain verifiable because onchain market rules are immutable; the script never silently replaces an already deployed target.
+
+The bootstrap plans these questions:
+
+- Red Bull: **Will this video hit 48 Momentum?**
+- Zach King: **Will 9 verified Seekers like this?**
+- Dude Perfect: **Will 4 verified Seekers join the conversation?**
+
+Each market receives four real positions, with two demo identities on YES and two on NO. These positions provide visible escrowed liquidity but are excluded from outcome evidence.
 
 The frozen creator for these curated demo posts is the source publisher wallet `HDXHbGGRibekDCYGHABe16PAzKJWezgbwBniG37KBHGp`. That wallet has no SGT, so the market stores the explicit wallet identity `wallet:HDXHbGGRibekDCYGHABe16PAzKJWezgbwBniG37KBHGp`. This string is a wallet identity sentinel, not a real SGT mint. The verified Seeker judge/demo caller is `FHGzadSUagqtU7tFerCuP8xsRyDq6njPgx5992NfPXim`; it remains eligible to predict.
 
@@ -10,7 +20,7 @@ Run after the program is deployed and the required operator variables and four d
 npm run bootstrap:devnet --workspace @clout/predictions -- run
 ```
 
-Market 1 stays open for 30 days so judges retain an entry market throughout judging. Market 2 closes after 45 minutes. Market 3 closes after two hours, observes for 20 minutes, then has one minute each for finality and review. The real Seeker wallet must place its recorded prediction on market 3 before that two-hour close. It can claim roughly 2 hours 22 minutes after bootstrap once resolution is submitted and finalized.
+All three markets accept calls for 30 days so judges retain entry markets throughout review. After calls lock, Momentum observes for two days, verified likes for four hours, and verified comments for 20 minutes. Momentum uses 15-minute finality and review windows; likes uses five minutes for each; comments uses one minute for each. The resolver can propose only after the observation and finality windows, and claims remain locked through review.
 
 Validate the generated projection, then import it through the repository interface:
 

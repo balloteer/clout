@@ -1,4 +1,4 @@
-import type { PublicKey, Signer, TransactionInstruction } from '@solana/web3.js'
+import type { FetchFn, PublicKey, Signer, TransactionInstruction } from '@solana/web3.js'
 
 export type PredictionMetric = 'momentum' | 'uniqueLikers' | 'uniqueCommenters' | 'qualifiedBackers'
 export type PredictionSide = 'yes' | 'no'
@@ -122,4 +122,6 @@ export interface PredictionClientConfig {
   programId?: string
   priorityFeeMicroLamports?: number
   rpcTimeoutMs?: number
+  /** Optional transport hook for controlled bootstrap pacing and tests. */
+  fetch?: FetchFn
 }

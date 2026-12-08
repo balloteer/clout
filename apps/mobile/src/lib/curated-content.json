@@ -1,5 +1,69 @@
 [
   {
+    "id": "youtube-_72h8SbCgqE",
+    "creator": "Red Bull",
+    "caption": "The world’s biggest human catapult. Would you take the launch?",
+    "tag": "Viral",
+    "video": "/v1/samples/media/viral-redbull-catapult.mp4",
+    "poster": "/v1/samples/media/viral-redbull-catapult.jpg",
+    "durationSeconds": 25,
+    "width": 720,
+    "height": 1280,
+    "source": {
+      "url": "https://www.youtube.com/shorts/_72h8SbCgqE",
+      "handle": "Red Bull",
+      "publishedAt": "2026-11-09"
+    }
+  },
+  {
+    "id": "youtube-HKdAMTdCcwA",
+    "creator": "Dude Perfect",
+    "caption": "Targets keep getting faster. Who holds on the longest?",
+    "tag": "Viral",
+    "video": "/v1/samples/media/viral-dude-perfect-targets.mp4",
+    "poster": "/v1/samples/media/viral-dude-perfect-targets.jpg",
+    "durationSeconds": 30,
+    "width": 720,
+    "height": 1280,
+    "source": {
+      "url": "https://www.youtube.com/shorts/HKdAMTdCcwA",
+      "handle": "Dude Perfect",
+      "publishedAt": "2026-09-30"
+    }
+  },
+  {
+    "id": "youtube-UW2tv5OOpgI",
+    "creator": "Zach King",
+    "caption": "Level 10 yoga unlocked. Spot the exact moment the illusion happens.",
+    "tag": "Viral",
+    "video": "/v1/samples/media/viral-zach-king-yoga.mp4",
+    "poster": "/v1/samples/media/viral-zach-king-yoga.jpg",
+    "durationSeconds": 21,
+    "width": 720,
+    "height": 1280,
+    "source": {
+      "url": "https://www.youtube.com/shorts/UW2tv5OOpgI",
+      "handle": "Zach King",
+      "publishedAt": "2026-10-31"
+    }
+  },
+  {
+    "id": "youtube-8nlWfe0Ja7k",
+    "creator": "Nick DiGiovanni",
+    "caption": "The perfect slice challenge meets a sumo wrestler. Pick the cleanest cut.",
+    "tag": "Viral",
+    "video": "/v1/samples/media/viral-nick-perfect-slice.mp4",
+    "poster": "/v1/samples/media/viral-nick-perfect-slice.jpg",
+    "durationSeconds": 27,
+    "width": 720,
+    "height": 1280,
+    "source": {
+      "url": "https://www.youtube.com/shorts/8nlWfe0Ja7k",
+      "handle": "Nick DiGiovanni",
+      "publishedAt": "2026-12-06"
+    }
+  },
+  {
     "id": "x-1991160618393506023",
     "creator": "Airforcetuan",
     "caption": "A creator tries here. on Seeker: real photos, collectibles and a new kind of social feed.",
@@ -13,118 +77,6 @@
       "url": "https://x.com/airforcetuanNFT/status/1991160618393506023",
       "handle": "airforcetuanNFT",
       "publishedAt": "2025-11-19T15:04:20.000Z"
-    }
-  },
-  {
-    "id": "x-2098379694240338135",
-    "creator": "Kling AI",
-    "caption": "An AI cliff rescue with a twist. A short visual story published by Kling AI.",
-    "tag": "AI",
-    "video": "https://video.twimg.com/amplify_video/2098378429666070532/vid/avc1/720x1280/YjcuedmB3IevOLE2.mp4",
-    "poster": "https://pbs.twimg.com/media/HR7w-c9XsBICcm6.jpg",
-    "durationSeconds": 13.05,
-    "width": 720,
-    "height": 1280,
-    "source": {
-      "url": "https://x.com/Kling_ai/status/2098379694240338135",
-      "handle": "Kling_ai",
-      "publishedAt": "2026-09-11T11:54:39.000Z"
-    }
-  },
-  {
-    "id": "x-2050294298487529676",
-    "creator": "Pika",
-    "caption": "This presenter is AI-generated. Pika demonstrates a complete vertical product ad.",
-    "tag": "AI",
-    "video": "https://video.twimg.com/amplify_video/2050283842838380544/vid/avc1/720x1280/D_ATRkkuY9B0AlJy.mp4",
-    "poster": "https://pbs.twimg.com/amplify_video_thumb/2050283842838380544/img/SkLS7iryhr2-YC_u.jpg",
-    "durationSeconds": 15.116,
-    "width": 720,
-    "height": 1280,
-    "source": {
-      "url": "https://x.com/pika_labs/status/2050294298487529676",
-      "handle": "pika_labs",
-      "publishedAt": "2026-05-01T19:20:28.000Z"
-    }
-  },
-  {
-    "id": "x-1990540514832363659",
-    "creator": "Alexis Ohanian",
-    "caption": "Alexis Ohanian on what comes after an internet full of bots and AI.",
-    "tag": "AI",
-    "video": "https://video.twimg.com/ext_tw_video/1990540462558752770/pu/vid/avc1/720x1280/KLt9i7ECTDwqSl-G.mp4?tag=12",
-    "poster": "https://pbs.twimg.com/ext_tw_video_thumb/1990540462558752770/pu/img/rAYxFZTPHqanPqIW.jpg",
-    "durationSeconds": 32.661,
-    "width": 720,
-    "height": 1280,
-    "source": {
-      "url": "https://x.com/alexisohanian/status/1990540514832363659",
-      "handle": "alexisohanian",
-      "publishedAt": "2025-11-17T22:00:15.000Z"
-    }
-  },
-  {
-    "id": "x-2072350860005523456",
-    "creator": "Kling AI",
-    "caption": "Three doors. One choice. Kling turns an AI-generated corridor into a choose-your-path story.",
-    "tag": "AI",
-    "video": "https://video.twimg.com/amplify_video/2072348799918559232/vid/avc1/720x1280/QUboGoXdov_ZX5WF.mp4",
-    "poster": "https://pbs.twimg.com/amplify_video_thumb/2072348799918559232/img/Ce-cwp3Qq1P3kyp9.jpg",
-    "durationSeconds": 49.714,
-    "width": 720,
-    "height": 1280,
-    "source": {
-      "url": "https://x.com/Kling_ai/status/2072350860005523456",
-      "handle": "Kling_ai",
-      "publishedAt": "2026-07-01T16:05:22.000Z"
-    }
-  },
-  {
-    "id": "x-2086105153409626451",
-    "creator": "Kling AI",
-    "caption": "A hidden temple, a giant guardian and a cinematic discovery — all AI-generated.",
-    "tag": "AI",
-    "video": "https://video.twimg.com/amplify_video/2085777774816403456/vid/avc1/720x1280/2OPoHFBcrNynMad4.mp4",
-    "poster": "https://pbs.twimg.com/amplify_video_thumb/2085777774816403456/img/ie9-wL429YziFt3q.jpg",
-    "durationSeconds": 30.256,
-    "width": 720,
-    "height": 1280,
-    "source": {
-      "url": "https://x.com/Kling_ai/status/2086105153409626451",
-      "handle": "Kling_ai",
-      "publishedAt": "2026-08-08T15:00:01.000Z"
-    }
-  },
-  {
-    "id": "x-2050392913226633576",
-    "creator": "Pika",
-    "caption": "Could AI make the DMV sound exciting? Pika tests a generated presenter and mobile ad format.",
-    "tag": "AI",
-    "video": "https://video.twimg.com/amplify_video/2050389891620773888/vid/avc1/720x1280/MeVcqNIuke84LiGh.mp4",
-    "poster": "https://pbs.twimg.com/amplify_video_thumb/2050389891620773888/img/q27qPVxWokG3ALCC.jpg",
-    "durationSeconds": 15.116,
-    "width": 720,
-    "height": 1280,
-    "source": {
-      "url": "https://x.com/pika_labs/status/2050392913226633576",
-      "handle": "pika_labs",
-      "publishedAt": "2026-05-02T01:52:19.000Z"
-    }
-  },
-  {
-    "id": "x-2065811435892924604",
-    "creator": "Kling AI",
-    "caption": "The backrooms take a dance break. A short AI-generated comedy from Kling.",
-    "tag": "AI",
-    "video": "https://video.twimg.com/amplify_video/2065389437211557888/vid/avc1/720x1280/-7sv18ABzExyXFdJ.mp4",
-    "poster": "https://pbs.twimg.com/amplify_video_thumb/2065389437211557888/img/8gSg1gSl5Jlt-OAh.jpg",
-    "durationSeconds": 19.783,
-    "width": 720,
-    "height": 1280,
-    "source": {
-      "url": "https://x.com/Kling_ai/status/2065811435892924604",
-      "handle": "Kling_ai",
-      "publishedAt": "2026-06-13T15:00:01.000Z"
     }
   },
   {

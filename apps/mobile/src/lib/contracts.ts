@@ -17,7 +17,7 @@ export type ApiPost = {
   commentCount?: number
   prediction?: PredictionView
   source?: {
-    provider: 'x' | 'fomo'
+    provider: 'x' | 'fomo' | 'youtube'
     accountHandle: string
     postId: string
     url: string

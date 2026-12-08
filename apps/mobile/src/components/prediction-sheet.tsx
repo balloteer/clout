@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Linking, Pressable, StyleSheet, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { api, API_URL, postJson } from '../lib/api'
 import { displayAtomic, toAtomic } from '../lib/amounts'
 import type { Portfolio } from '../lib/contracts'
@@ -22,7 +22,7 @@ import {
   type BuiltIntent,
   type PendingTransaction,
 } from '../lib/transactions'
-import { colors as c } from '../lib/theme'
+import { colors as c, fonts } from '../lib/theme'
 import { useWallet } from '../lib/wallet'
 import { Button, Icon, Txt } from './ui'
 import { Sheet } from './sheets'
@@ -112,10 +112,21 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
   }, [amount, decimals])
   const total = BigInt(view.yesStake) + BigInt(view.noStake)
   const estimated = amountAtomic ? estimatePredictionPayout(view, side, amountAtomic) : null
+  const balancePending = !!wallet.address && balance === null && loading && !balanceError
   const maxAtomic = maximumPredictionStake(view, balance)
   const minimum = BigInt(view.minStake)
   const validAmount =
     amountAtomic !== null && BigInt(amountAtomic) >= minimum && BigInt(amountAtomic) <= maxAtomic
+  const amountProblem = useMemo(() => {
+    if (!amount) return 'Enter how much SKR you want to call.'
+    if (amountAtomic === null) return `Enter a valid amount with up to ${decimals} decimal places.`
+    if (BigInt(amountAtomic) < minimum) return `Minimum call · ${displayAtomic(view.minStake, decimals)} SKR`
+    if (BigInt(amountAtomic) > maxAtomic) {
+      if (maxAtomic <= 0n) return 'You have reached this call’s limit or need more SKR.'
+      return `Available for this call · ${displayAtomic(maxAtomic.toString(), decimals)} SKR`
+    }
+    return ''
+  }, [amount, amountAtomic, decimals, maxAtomic, minimum, view.minStake])
   const lockedSide = view.position?.side
   const countdown = predictionCountdown(view, now)
   const claimable = BigInt(view.position?.claimable ?? '0')
@@ -143,6 +154,14 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
     } catch {
       setAmount(`${capped}`)
     }
+  }
+
+  function enterAmount(value: string) {
+    const normalized = value.replace(/,/g, '.')
+    const pattern = decimals > 0 ? new RegExp(`^\\d*(?:\\.\\d{0,${decimals}})?$`) : /^\d*$/
+    if (!pattern.test(normalized)) return
+    setError('')
+    setAmount(normalized)
   }
 
   async function checkPending() {
@@ -245,8 +264,105 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
         <Txt display style={s.title}>
           {view.title}
         </Txt>
+      </View>
+
+      {phase === 'prediction' && !view.position && (
+        <View style={s.entry}>
+          <View style={s.sideRow}>
+            {(['yes', 'no'] as const).map((item) => (
+              <Pressable
+                key={item}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: side === item,
+                  disabled: !!lockedSide && lockedSide !== item,
+                }}
+                onPress={() => chooseSide(item)}
+                style={[s.side, side === item && (item === 'yes' ? s.yesActive : s.noActive)]}
+              >
+                <Txt display style={[s.sideText, side === item && { color: c.ink }]}>
+                  {item.toUpperCase()}
+                </Txt>
+              </Pressable>
+            ))}
+          </View>
+          <View style={s.amountHead}>
+            <Txt style={s.label}>Your call</Txt>
+            <Txt style={s.small}>
+              {balancePending
+                ? 'Balance loading…'
+                : `Balance ${balance === null ? '—' : displayAtomic(balance, decimals)} SKR`}
+            </Txt>
+          </View>
+          <View style={[s.amountCard, !!amountProblem && !balancePending && s.amountCardInvalid]}>
+            <TextInput
+              accessibilityLabel="Custom SKR amount"
+              editable={!busy && (!wallet.address || balance !== null)}
+              inputMode="decimal"
+              keyboardType="decimal-pad"
+              maxLength={18}
+              onChangeText={enterAmount}
+              placeholder="0"
+              placeholderTextColor={c.muted}
+              selectTextOnFocus
+              style={s.amountInput}
+              value={amount}
+            />
+            <Txt display style={s.amountUnit}>
+              SKR
+            </Txt>
+          </View>
+          {!!balanceError && (
+            <Txt accessibilityRole="alert" style={s.balanceWarning}>
+              {balanceError}
+            </Txt>
+          )}
+          <View style={s.presets}>
+            {[5, 25, 50, 100].map((value) => (
+              <Pressable
+                key={value}
+                disabled={!!wallet.address && balance === null}
+                onPress={() => preset(value)}
+                style={[s.preset, !!wallet.address && balance === null && { opacity: 0.45 }]}
+              >
+                <Txt style={s.presetText}>{value}</Txt>
+              </Pressable>
+            ))}
+            <Pressable
+              disabled={!!wallet.address && balance === null}
+              onPress={() => preset('max')}
+              style={[s.preset, !!wallet.address && balance === null && { opacity: 0.45 }]}
+            >
+              <Txt style={s.presetText}>MAX</Txt>
+            </Pressable>
+          </View>
+          {!!amountProblem && !balanceError && !balancePending && (
+            <Txt accessibilityRole="alert" style={s.amountWarning}>
+              {amountProblem}
+            </Txt>
+          )}
+          <Txt style={s.limit}>Enter any amount · max 100 SKR per caller</Txt>
+          <View style={s.payout}>
+            <View>
+              <Txt style={s.small}>Estimated payout if {side.toUpperCase()} wins</Txt>
+              <Txt display style={s.payoutAmount}>
+                {estimated === null ? '—' : displayAtomic(estimated.toString(), decimals)} SKR
+              </Txt>
+            </View>
+            <Icon name="trending-up" color={c.lime} />
+          </View>
+        </View>
+      )}
+
+      <View style={s.details}>
         <Txt style={s.rule}>{exactPredictionRule(view)}</Txt>
         <Txt style={s.source}>Source · finalized Clout activity from verified Seeker identities.</Txt>
+        {view.targetCalibration && (
+          <Txt style={s.window}>
+            Calibrated range · {view.targetCalibration.lowerBound}–{view.targetCalibration.upperBound} ·
+            expected {view.targetCalibration.expectedValue}
+          </Txt>
+        )}
         <Txt style={s.window}>
           Calls lock {formatMoment(view.predictionClosesAt)} · Result window ends{' '}
           {formatMoment(view.observationEndsAt)}
@@ -276,71 +392,7 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
         </Txt>
       </View>
 
-      {phase === 'prediction' && !view.position ? (
-        <>
-          <View style={s.sideRow}>
-            {(['yes', 'no'] as const).map((item) => (
-              <Pressable
-                key={item}
-                accessibilityRole="button"
-                accessibilityState={{
-                  selected: side === item,
-                  disabled: !!lockedSide && lockedSide !== item,
-                }}
-                onPress={() => chooseSide(item)}
-                style={[s.side, side === item && (item === 'yes' ? s.yesActive : s.noActive)]}
-              >
-                <Txt display style={[s.sideText, side === item && { color: c.ink }]}>
-                  {item.toUpperCase()}
-                </Txt>
-              </Pressable>
-            ))}
-          </View>
-          <View style={s.amountHead}>
-            <Txt style={s.label}>Your call</Txt>
-            <Txt style={s.small}>Balance {balance === null ? '—' : displayAtomic(balance, decimals)} SKR</Txt>
-          </View>
-          {!!balanceError && (
-            <Txt accessibilityRole="alert" style={s.balanceWarning}>
-              {balanceError}
-            </Txt>
-          )}
-          <View style={s.presets}>
-            {[5, 25, 50, 100].map((value) => (
-              <Pressable
-                key={value}
-                disabled={!!wallet.address && balance === null}
-                onPress={() => preset(value)}
-                style={[s.preset, !!wallet.address && balance === null && { opacity: 0.45 }]}
-              >
-                <Txt style={s.presetText}>{value}</Txt>
-              </Pressable>
-            ))}
-            <Pressable
-              disabled={!!wallet.address && balance === null}
-              onPress={() => preset('max')}
-              style={[s.preset, !!wallet.address && balance === null && { opacity: 0.45 }]}
-            >
-              <Txt style={s.presetText}>MAX</Txt>
-            </Pressable>
-          </View>
-          <View style={s.amountCard}>
-            <Txt display style={s.amount}>
-              {amount} SKR
-            </Txt>
-            <Txt style={s.small}>Max 100 SKR per caller</Txt>
-          </View>
-          <View style={s.payout}>
-            <View>
-              <Txt style={s.small}>Estimated payout if {side.toUpperCase()} wins</Txt>
-              <Txt display style={s.payoutAmount}>
-                {estimated === null ? '—' : displayAtomic(estimated.toString(), decimals)} SKR
-              </Txt>
-            </View>
-            <Icon name="trending-up" color={c.lime} />
-          </View>
-        </>
-      ) : phase === 'prediction' && view.position ? (
+      {phase === 'prediction' && view.position ? (
         <View style={s.resultCard}>
           <Txt style={s.label}>Your call is live</Txt>
           <Txt display style={[s.result, { color: view.position.side === 'yes' ? c.lime : c.pink }]}>
@@ -356,7 +408,7 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
           </Txt>
           <Txt style={s.small}>One call per verified Seeker for this post.</Txt>
         </View>
-      ) : (
+      ) : phase !== 'prediction' ? (
         <View style={s.resultCard}>
           <Txt style={s.label}>
             {phase === 'resolved' || phase === 'void'
@@ -407,7 +459,7 @@ function WalletPredictionSheet({ prediction, onClose, onConnect, onConfirmed }: 
             </Pressable>
           )}
         </View>
-      )}
+      ) : null}
 
       <View style={s.disclosure}>
         <Icon name="shield-checkmark-outline" color={c.yellow} size={19} />
@@ -438,7 +490,7 @@ function shortEvidenceHash(value: string) {
 }
 
 const s = StyleSheet.create({
-  hero: { gap: 12, marginBottom: 24 },
+  hero: { gap: 12, marginBottom: 16 },
   eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   eyebrowText: { color: c.lime, fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
   title: { fontSize: 28, lineHeight: 34 },
@@ -448,13 +500,23 @@ const s = StyleSheet.create({
   demo: { color: c.yellow, fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
   label: { fontWeight: '800', fontSize: 13 },
   small: { color: c.muted, fontSize: 11, lineHeight: 17 },
+  entry: { marginBottom: 18 },
+  details: {
+    gap: 8,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.surface,
+    marginBottom: 20,
+  },
   splitHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
   splitTrack: { height: 8, flexDirection: 'row', overflow: 'hidden', borderRadius: 5, marginTop: 10 },
   yesSplit: { backgroundColor: c.lime },
   noSplit: { backgroundColor: c.pink },
   splitLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 7 },
   splitText: { fontSize: 12, fontWeight: '800' },
-  sideRow: { flexDirection: 'row', gap: 10, marginTop: 24 },
+  sideRow: { flexDirection: 'row', gap: 10 },
   side: {
     flex: 1,
     minHeight: 54,
@@ -468,7 +530,7 @@ const s = StyleSheet.create({
   yesActive: { backgroundColor: c.lime, borderColor: c.lime },
   noActive: { backgroundColor: c.pink, borderColor: c.pink },
   sideText: { fontSize: 20 },
-  amountHead: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 24, gap: 10 },
+  amountHead: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, gap: 10 },
   presets: { flexDirection: 'row', gap: 7, marginTop: 10 },
   preset: {
     flex: 1,
@@ -484,13 +546,28 @@ const s = StyleSheet.create({
   amountCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'baseline',
+    alignItems: 'center',
     gap: 10,
-    paddingVertical: 18,
-    borderBottomWidth: 1,
-    borderBottomColor: c.line,
+    minHeight: 60,
+    marginTop: 10,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: c.line,
+    borderRadius: 14,
+    backgroundColor: c.surface,
   },
-  amount: { fontSize: 27, lineHeight: 34 },
+  amountCardInvalid: { borderColor: c.orange },
+  amountInput: {
+    flex: 1,
+    paddingVertical: 10,
+    color: c.cream,
+    fontFamily: fonts.display,
+    fontSize: 27,
+    lineHeight: 34,
+  },
+  amountUnit: { color: c.muted, fontSize: 17 },
+  amountWarning: { color: c.orange, fontSize: 11, lineHeight: 17, marginTop: 7 },
+  limit: { color: c.muted, fontSize: 10, marginTop: 7 },
   payout: {
     flexDirection: 'row',
     justifyContent: 'space-between',

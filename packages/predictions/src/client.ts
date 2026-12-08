@@ -131,6 +131,7 @@ export class PredictionClient {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
       throw new PredictionCodecError('INVALID_RPC_TIMEOUT', 'RPC timeout must be 1–60000 milliseconds.')
     }
+    const transport = config.fetch ?? globalThis.fetch
     const timedFetch: FetchFn = async (input, init) => {
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), timeoutMs)
@@ -138,7 +139,7 @@ export class PredictionClient {
         (signal): signal is AbortSignal => signal !== undefined && signal !== null,
       )
       try {
-        return await fetch(input, {
+        return await transport(input, {
           ...init,
           signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals),
         })

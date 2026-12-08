@@ -3,9 +3,18 @@ import { stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
 import { sampleContent } from '../../../packages/shared/src/sample-content.js'
+import { curatedContent } from '../../../packages/shared/src/curated-content.js'
 
 const prefix = '/v1/samples/media/'
-const allowedFiles = new Set(sampleContent.flatMap((post) => [post.videoFile, post.posterFile]))
+const curatedFiles = curatedContent.flatMap((post) =>
+  [post.video, post.poster]
+    .filter((value) => value.startsWith(prefix))
+    .map((value) => value.slice(prefix.length)),
+)
+const allowedFiles = new Set([
+  ...sampleContent.flatMap((post) => [post.videoFile, post.posterFile]),
+  ...curatedFiles,
+])
 const mediaDirectory = new URL('../../mobile/assets/media/', import.meta.url)
 
 /** Old seeded rows keep their original URLs; only our bundled loopback assets move with the API. */

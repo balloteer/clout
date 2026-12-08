@@ -10,6 +10,7 @@ import { LinkedAccountService } from '../src/linked-accounts.js'
 import { MemoryLinkedStore } from '../src/linked-store.js'
 import { TokenVault } from '../src/linked-provider.js'
 import type { MarketService, BuiltTrade } from '@clout/markets'
+import { demoEngagement } from '../../../packages/shared/src/demo-engagement.js'
 
 async function fixture(
   markets?: MarketService,
@@ -215,13 +216,14 @@ test('HTTP feed, wallet sign-in, idempotent likes, comments, following and logou
       true,
     )
     const post = feed.data.posts[0]
+    const presentation = demoEngagement(post.id)
     assert.equal((await app.request(`/v1/posts/${post.id}/likes`, { method: 'POST' })).status, 401)
     const login = await app.login()
     for (let i = 0; i < 2; i++)
       assert.equal(
         (await app.request(`/v1/posts/${post.id}/likes`, { method: 'POST', headers: login.headers })).data
           .count,
-        1,
+        presentation.likes + 1,
       )
     const comment = await app.request(`/v1/posts/${post.id}/comments`, {
       method: 'POST',
@@ -233,8 +235,8 @@ test('HTTP feed, wallet sign-in, idempotent likes, comments, following and logou
     assert.equal(comment.data.comments[0].earlyBacker, false)
     const likedFeed = await app.request('/v1/feed', { headers: login.headers })
     const likedPost = likedFeed.data.posts.find((item: { id: string }) => item.id === post.id)
-    assert.deepEqual(likedPost.likes, { count: 1, liked: true })
-    assert.equal(likedPost.commentCount, 1)
+    assert.deepEqual(likedPost.likes, { count: presentation.likes + 1, liked: true })
+    assert.equal(likedPost.commentCount, presentation.comments + 1)
     await app.request(`/v1/profiles/${post.creatorWallet}/follow`, { method: 'POST', headers: login.headers })
     assert.equal(
       (await app.request('/v1/feed?tab=following', { headers: login.headers })).data.posts.length,

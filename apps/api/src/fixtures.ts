@@ -6,6 +6,10 @@ import {
   originalCuratedContent,
 } from '../../../packages/shared/src/curated-content.js'
 import type { Post, Profile } from './domain.js'
+import {
+  predictionDemoPostIds,
+  sourcePostPublisher,
+} from '../../../packages/predictions/scripts/bootstrap-plan.js'
 
 // Editorial labels are not wallet identities or registered .skr domains.
 export const demoProfiles: Profile[] = [
@@ -57,7 +61,9 @@ const bundledPosts: Post[] = sampleContent.map((post, index) => ({
 
 const curatedPosts: Post[] = allCuratedContent.map((post, index) => ({
   id: post.id,
-  creatorWallet: sampleMarkets[post.id]?.creatorWallet ?? 'demo-clout-curation',
+  creatorWallet: predictionDemoPostIds.some((postId) => postId === post.id)
+    ? sourcePostPublisher.wallet
+    : (sampleMarkets[post.id]?.creatorWallet ?? 'demo-clout-curation'),
   caption: post.caption,
   tags: [post.tag.toLowerCase()],
   videoUrl: post.video,
@@ -83,9 +89,9 @@ const curatedPosts: Post[] = allCuratedContent.map((post, index) => ({
   demo: true,
   ...(!curatedContent.some((active) => active.id === post.id) ? { feedHidden: true } : {}),
   source: {
-    provider: 'x',
+    provider: post.id.startsWith('youtube-') ? ('youtube' as const) : ('x' as const),
     accountHandle: post.source.handle,
-    postId: post.id.replace(/^x-/, ''),
+    postId: post.id.replace(/^(x|youtube)-/, ''),
     url: post.source.url,
     publishedAt: post.source.publishedAt,
   },

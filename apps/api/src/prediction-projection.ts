@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { PublicKey } from '@solana/web3.js'
 import {
@@ -9,13 +10,15 @@ import {
 } from '@clout/predictions'
 import {
   judgeDemoCaller,
+  calibratePredictionTarget,
+  predictionDemoPostIds,
   predictionIdentityHash,
   sourcePostPublisher,
   sourcePublisherWalletIdentity,
 } from '../../../packages/predictions/scripts/bootstrap-plan.js'
 import type { Post, PredictionMarket, PredictionPosition, Repository } from './domain.js'
 
-const POST_IDS = ['x-2098379694240338135', 'x-1991160618393506023', 'x-2094722038090871169'] as const
+const POST_IDS = predictionDemoPostIds
 const HASH = /^[0-9a-f]{64}$/
 const UINT = /^(0|[1-9]\d*)$/
 const ROOT_KEYS = [
@@ -59,6 +62,7 @@ const MARKET_KEYS = [
   'queryVersion',
   'quoteDecimals',
   'rulesHash',
+  'rules',
   'sourcePostPublisher',
   'target',
   'title',
@@ -82,6 +86,7 @@ const POSITION_KEYS = [
 export type DemoProjectionMarket = PredictionMarket & {
   demoCaller: typeof judgeDemoCaller
   sourcePostPublisher: typeof sourcePostPublisher
+  rules: NonNullable<PredictionMarket['rules']>
 }
 export type DemoProjectionPosition = PredictionPosition & { demo: true }
 export type PredictionProjection = {
@@ -156,6 +161,132 @@ function exactMetadata(value: unknown, expected: Record<string, string>, name: s
   return parsed
 }
 
+const RULE_KEYS = [
+  'backingThreshold',
+  'challengeDelaySeconds',
+  'finalityGraceSeconds',
+  'metric',
+  'minParticipantsPerSide',
+  'observationEnd',
+  'observationStart',
+  'policyVersion',
+  'predictionClose',
+  'queryVersion',
+  'stakeCap',
+  'stakeMin',
+  'target',
+  'targetCalibration',
+  'version',
+] as const
+const CALIBRATION_KEYS = [
+  'baseline',
+  'deterministicOffsetBps',
+  'expectedValue',
+  'lowerBound',
+  'metric',
+  'projectedEligibleAudience',
+  'source',
+  'target',
+  'upperBound',
+  'version',
+] as const
+const BASELINE_KEYS = [
+  'eligibleAudience',
+  'qualifiedBackers',
+  'uniqueCommenters',
+  'uniqueLikers',
+  'windowSeconds',
+] as const
+
+function parseRules(item: Record<string, unknown>, marketName: string) {
+  const rules = record(item.rules, `${marketName}.rules`)
+  exactKeys(rules, RULE_KEYS, `${marketName}.rules`)
+  const calibration = record(rules.targetCalibration, `${marketName}.rules.targetCalibration`)
+  exactKeys(calibration, CALIBRATION_KEYS, `${marketName}.rules.targetCalibration`)
+  const baseline = record(calibration.baseline, `${marketName}.rules.targetCalibration.baseline`)
+  exactKeys(baseline, BASELINE_KEYS, `${marketName}.rules.targetCalibration.baseline`)
+  const metric = string(rules.metric, `${marketName}.rules.metric`)
+  if (!['momentum', 'uniqueLikers', 'uniqueCommenters', 'qualifiedBackers'].includes(metric))
+    throw new Error(`${marketName}.rules.metric is invalid.`)
+  const postId = string(item.postId, `${marketName}.postId`)
+  const observationStart = integer(rules.observationStart, `${marketName}.rules.observationStart`)
+  const observationEnd = integer(rules.observationEnd, `${marketName}.rules.observationEnd`)
+  const source = string(calibration.source, `${marketName}.rules.targetCalibration.source`)
+  const expectedCalibration = calibratePredictionTarget({
+    postId,
+    metric: metric as NonNullable<PredictionMarket['rules']>['metric'],
+    observationSeconds: observationEnd - observationStart,
+    baseline: {
+      source,
+      windowSeconds: integer(
+        baseline.windowSeconds,
+        `${marketName}.rules.targetCalibration.baseline.windowSeconds`,
+      ),
+      eligibleAudience: integer(
+        baseline.eligibleAudience,
+        `${marketName}.rules.targetCalibration.baseline.eligibleAudience`,
+      ),
+      uniqueLikers: integer(
+        baseline.uniqueLikers,
+        `${marketName}.rules.targetCalibration.baseline.uniqueLikers`,
+      ),
+      uniqueCommenters: integer(
+        baseline.uniqueCommenters,
+        `${marketName}.rules.targetCalibration.baseline.uniqueCommenters`,
+      ),
+      qualifiedBackers: integer(
+        baseline.qualifiedBackers,
+        `${marketName}.rules.targetCalibration.baseline.qualifiedBackers`,
+      ),
+    },
+  })
+  if (!isDeepStrictEqual(calibration, expectedCalibration))
+    throw new Error(`${marketName}.rules.targetCalibration is not reproducible.`)
+  const hash = createHash('sha256').update(JSON.stringify(rules)).digest('hex')
+  if (hash !== item.rulesHash) throw new Error(`${marketName}.rules does not match rulesHash.`)
+  const quoteDecimals = integer(item.quoteDecimals, `${marketName}.quoteDecimals`)
+  const scale = 10n ** BigInt(quoteDecimals)
+  const snakeMetric = metric.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+  const expected = {
+    metric: item.metric,
+    target: item.target,
+    backingThreshold: item.backingThreshold,
+    predictionClosesAt: item.predictionClosesAt,
+    observationStartsAt: item.observationStartsAt,
+    observationEndsAt: item.observationEndsAt,
+    finalityGraceEndsAt: item.finalityGraceEndsAt,
+    minParticipantsPerSide: item.minParticipantsPerSide,
+    minStake: item.minStake,
+    maxStake: item.maxStake,
+    policyVersion: item.policyVersion,
+    queryVersion: item.queryVersion,
+  }
+  const actual = {
+    metric: snakeMetric,
+    target: integer(rules.target, `${marketName}.rules.target`),
+    backingThreshold: (
+      BigInt(integer(rules.backingThreshold, `${marketName}.rules.backingThreshold`)) * scale
+    ).toString(),
+    predictionClosesAt: secondsIso(integer(rules.predictionClose, `${marketName}.rules.predictionClose`)),
+    observationStartsAt: secondsIso(observationStart),
+    observationEndsAt: secondsIso(observationEnd),
+    finalityGraceEndsAt: secondsIso(
+      observationEnd + integer(rules.finalityGraceSeconds, `${marketName}.rules.finalityGraceSeconds`),
+    ),
+    minParticipantsPerSide: integer(
+      rules.minParticipantsPerSide,
+      `${marketName}.rules.minParticipantsPerSide`,
+    ),
+    minStake: uint(rules.stakeMin, `${marketName}.rules.stakeMin`),
+    maxStake: uint(rules.stakeCap, `${marketName}.rules.stakeCap`),
+    policyVersion: integer(rules.policyVersion, `${marketName}.rules.policyVersion`),
+    queryVersion: string(rules.queryVersion, `${marketName}.rules.queryVersion`),
+  }
+  if (rules.version !== 1 || !isDeepStrictEqual(actual, expected))
+    throw new Error(`${marketName}.rules does not match projected market fields.`)
+  return rules as unknown as NonNullable<PredictionMarket['rules']>
+}
+
 function parseMarket(value: unknown, index: number): DemoProjectionMarket {
   const item = record(value, `markets[${index}]`)
   exactKeys(item, MARKET_KEYS, `markets[${index}]`)
@@ -166,6 +297,7 @@ function parseMarket(value: unknown, index: number): DemoProjectionMarket {
   const postHash = string(item.postHash, `markets[${index}].postHash`)
   const rulesHash = string(item.rulesHash, `markets[${index}].rulesHash`)
   if (!HASH.test(postHash) || !HASH.test(rulesHash)) throw new Error(`markets[${index}] has an invalid hash.`)
+  parseRules(item, `markets[${index}]`)
   const quoteDecimals = integer(item.quoteDecimals, `markets[${index}].quoteDecimals`)
   if (quoteDecimals < 0 || quoteDecimals > 9) throw new Error(`markets[${index}] has unsupported decimals.`)
   const metric = string(item.metric, `markets[${index}].metric`)
@@ -286,7 +418,7 @@ export function parsePredictionProjection(value: unknown): PredictionProjection 
 function metric(value: PredictionMarketAccount['metric']): PredictionMarket['metric'] {
   return value.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`) as PredictionMarket['metric']
 }
-function secondsIso(seconds: string | bigint) {
+function secondsIso(seconds: string | bigint | number) {
   return new Date(Number(BigInt(seconds) * 1_000n)).toISOString()
 }
 function assertMarketOnchain(projected: DemoProjectionMarket, chain: PredictionMarketAccount) {

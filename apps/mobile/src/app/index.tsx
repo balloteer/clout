@@ -67,6 +67,8 @@ export default function App() {
   const [discovery, setDiscovery] = useState<Post>()
   const [feedPostId, setFeedPostId] = useState<string>()
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('for-you')
+  const [feedSessionSeed] = useState(() => `${Date.now()}:${Math.random()}`)
+  const [feedOrderRevision, setFeedOrderRevision] = useState(0)
   function watchPost(post: Post) {
     setDiscovery(post)
     setFeedPostId(post.id)
@@ -98,6 +100,13 @@ export default function App() {
   }
   function nav(item: Tab) {
     setMenu(false)
+    if (item === 'Feed' && tab === 'Feed') {
+      setDiscovery(undefined)
+      setFeedPostId(undefined)
+      setFeedFilter('for-you')
+      setFeedOrderRevision((revision) => revision + 1)
+      return
+    }
     setTab(item)
   }
   return (
@@ -257,6 +266,7 @@ export default function App() {
                     onPostChange={setFeedPostId}
                     filter={feedFilter}
                     onFilterChange={setFeedFilter}
+                    orderToken={`${feedSessionSeed}:${feedOrderRevision}`}
                     onBack={showMarket}
                     onComments={setComments}
                     onCall={setCall}

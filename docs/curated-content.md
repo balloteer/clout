@@ -1,30 +1,37 @@
 # Curated portrait videos
 
-The active preview catalog contains **12 reviewed portrait videos**: three Seeker/SKR, two Solana and seven AI posts, ahead of the 50 bundled licensed sample clips. The former 18 landscape/square curated posts are archived from the public feed. Their original IDs, media attribution and existing market bindings are preserved; replacement videos receive new source-based IDs and separate devnet markets.
+The active feed contains **59 posts**: 50 credited Blender film excerpts and nine human-made creator videos. Four 9:16 YouTube Shorts are bundled for reliable demo playback; five 9:16 Solana/SKR posts stream from X. The seven prior AI-generated picks are retired from the feed. Older curated rows and their existing positions remain addressable, so the database retains 84 catalog rows while returning 59 in the public feed.
 
-The selection favors close-up unboxings, captioned creator demonstrations, event footage and short visual stories. AI-generated scenes and presenters are identified in the editorial captions. Source publishers are not represented as owners or endorsers of Clout-operated demo markets. Social engagement is not invented; any demo trading is labeled and comes from recorded devnet transactions.
+Source publishers are not represented as owners or endorsers of Clout-operated markets. Every creator post keeps the publisher, original date, and source link in the UI.
 
-All 12 selected MP4 renditions were downloaded for review on October 13, 2026 and measured with ffprobe. Every one is native **9:16**, at least **720×1280**, H.264 with AAC audio, and under 57 seconds. Contact sheets sampled the footage across each clip; portrait containers with embedded landscape videos, dense prompt panels or blurred padding were rejected. The Seeker 40:89 display uses a centered cover crop; important subjects stay near the middle. Original media files are not altered.
+| Topic  | Publisher       | Delivery | Size      | Duration | Published  | Source                                                                    |
+| ------ | --------------- | -------- | --------- | -------- | ---------- | ------------------------------------------------------------------------- |
+| Viral  | Red Bull        | Bundled  | 720×1280  | 25.0s    | 2026-11-09 | [YouTube Short](https://www.youtube.com/shorts/_72h8SbCgqE)               |
+| Viral  | Dude Perfect    | Bundled  | 720×1280  | 30.0s    | 2026-09-30 | [YouTube Short](https://www.youtube.com/shorts/HKdAMTdCcwA)               |
+| Viral  | Zach King       | Bundled  | 720×1280  | 21.0s    | 2026-10-31 | [YouTube Short](https://www.youtube.com/shorts/UW2tv5OOpgI)               |
+| Viral  | Nick DiGiovanni | Bundled  | 720×1280  | 27.0s    | 2026-12-06 | [YouTube Short](https://www.youtube.com/shorts/8nlWfe0Ja7k)               |
+| SKR    | Airforcetuan    | X stream | 1080×1920 | 56.3s    | 2025-11-19 | [Original post](https://x.com/airforcetuanNFT/status/1991160618393506023) |
+| Solana | Solflare        | X stream | 720×1280  | 17.8s    | 2026-08-27 | [Original post](https://x.com/solflare/status/2092953519162794455)        |
+| SKR    | vana            | X stream | 720×1280  | 35.2s    | 2026-09-01 | [Original post](https://x.com/coinempress/status/2094722038090871169)     |
+| SKR    | Oshzone         | X stream | 720×1280  | 18.1s    | 2025-12-30 | [Original post](https://x.com/OshzoneW/status/2005940485718958128)        |
+| Solana | SolanaFloor     | X stream | 720×1280  | 47.6s    | 2026-10-06 | [Original post](https://x.com/SolanaFloor/status/2107505136323219524)     |
 
-| Topic  | Publisher      | Stream size | Duration | Published  | Source                                                                    |
-| ------ | -------------- | ----------- | -------- | ---------- | ------------------------------------------------------------------------- |
-| SKR    | Airforcetuan   | 1080×1920   | 56.3s    | 2025-11-19 | [Original post](https://x.com/airforcetuanNFT/status/1991160618393506023) |
-| AI     | Kling AI       | 720×1280    | 13.1s    | 2026-09-11 | [Original post](https://x.com/Kling_ai/status/2098379694240338135)        |
-| AI     | Pika           | 720×1280    | 15.1s    | 2026-05-01 | [Original post](https://x.com/pika_labs/status/2050294298487529676)       |
-| AI     | Alexis Ohanian | 720×1280    | 32.7s    | 2025-11-17 | [Original post](https://x.com/alexisohanian/status/1990540514832363659)   |
-| AI     | Kling AI       | 720×1280    | 49.7s    | 2026-07-01 | [Original post](https://x.com/Kling_ai/status/2072350860005523456)        |
-| AI     | Kling AI       | 720×1280    | 30.3s    | 2026-08-08 | [Original post](https://x.com/Kling_ai/status/2086105153409626451)        |
-| AI     | Pika           | 720×1280    | 15.1s    | 2026-05-02 | [Original post](https://x.com/pika_labs/status/2050392913226633576)       |
-| AI     | Kling AI       | 720×1280    | 19.8s    | 2026-06-13 | [Original post](https://x.com/Kling_ai/status/2065811435892924604)        |
-| Solana | Solflare       | 720×1280    | 17.8s    | 2026-08-27 | [Original post](https://x.com/solflare/status/2092953519162794455)        |
-| SKR    | vana           | 720×1280    | 35.2s    | 2026-09-01 | [Original post](https://x.com/coinempress/status/2094722038090871169)     |
-| SKR    | Oshzone        | 720×1280    | 18.1s    | 2025-12-30 | [Original post](https://x.com/OshzoneW/status/2005940485718958128)        |
-| Solana | SolanaFloor    | 720×1280    | 47.6s    | 2026-10-06 | [Original post](https://x.com/SolanaFloor/status/2107505136323219524)     |
+The four bundled files are H.264/AAC portrait excerpts. The five X renditions were frame-reviewed with ffprobe and contact sheets; portrait containers with blurred padding, embedded landscape video, or dense prompt panels were rejected. The Seeker 40:89 player uses a centered cover crop.
 
-Catalog: `apps/mobile/src/lib/curated-content.json`. The numeric `width`, `height` and `durationSeconds` fields describe the selected MP4 rendition, rather than the publisher's potentially larger original upload. Source metadata comes from X's public syndication response. Each post retains its original publisher handle, URL and publication date.
+## Demo engagement and prediction evidence
 
-Videos stream from the original X media CDN; they are not bundled or rehosted. Network access is required, and removed media can be retried or opened through the original-post link. The visible date distinguishes historical announcements. The comment action opens the original conversation. The 50 bundled licensed samples remain available as offline content.
+Demo posts receive deterministic presentation engagement derived from the post ID. YouTube posts display 18,000–81,999 seeded likes and 280–1,799 seeded comments; X posts display 1,200–11,999 likes and 45–599 comments; bundled film samples use smaller ranges. Each post also receives five deterministic preview comments. Real Clout likes and comments are stored separately and added to the displayed totals.
 
-The web HTML template includes a `no-referrer` policy before media loads: the source CDN rejects requests carrying a localhost referrer. This also avoids exposing app navigation URLs to external media hosts. Browser verification checks actual playback, not only successful metadata requests.
+These presentation values are not upstream-platform metrics, do not create social-action ledger rows, and never enter prediction resolution. Prediction evidence counts only eligible, verified, first-party Clout actions during the frozen observation window. The API tests this separation directly.
 
-Review evidence is kept locally under ignored `artifacts/portrait-review/`: original metadata JSON, exact downloaded renditions, ffprobe JSON and contact sheets. Public availability does not establish a redistribution license; production distribution should use the creators' permitted integration or authorization.
+The standard investment registry still has 80 finalized devnet DBC markets across active and archived content. In the active feed, the 50 licensed samples and five X posts have standard investment markets. Three featured YouTube posts have separate devnet prediction markets:
+
+- Red Bull: **Will this video hit 48 Momentum?**
+- Zach King: **Will 9 verified Seekers like this?**
+- Dude Perfect: **Will 4 verified Seekers join the conversation?**
+
+## Delivery and rights
+
+The YouTube excerpts and their posters are stored under `apps/mobile/assets/media/`; the X videos remain remote and require network access. The web template sends no referrer because the X media CDN rejects localhost referrers. The 50 Blender samples remain the fully licensed offline catalog; their exact credits and reproduction steps are in [CREDITS.md](../apps/mobile/assets/media/CREDITS.md).
+
+Public availability does not grant redistribution rights. The creator excerpts are included for this devnet demo with source attribution; a production release should use each publisher's permitted integration or obtain authorization.

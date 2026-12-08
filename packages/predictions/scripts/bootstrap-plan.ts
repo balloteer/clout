@@ -1,5 +1,156 @@
 import { createHash } from 'node:crypto'
 
+export type CalibratedMetric = 'momentum' | 'uniqueLikers' | 'uniqueCommenters' | 'qualifiedBackers'
+
+export type CloutBaselineSignals = {
+  /** Stable identifier for the first-party snapshot or reviewed seed cohort. */
+  source: string
+  windowSeconds: number
+  eligibleAudience: number
+  uniqueLikers: number
+  uniqueCommenters: number
+  qualifiedBackers: number
+}
+
+export type TargetCalibration = {
+  version: 'clout-target-v1'
+  source: string
+  metric: CalibratedMetric
+  target: number
+  expectedValue: number
+  lowerBound: number
+  upperBound: number
+  projectedEligibleAudience: number
+  deterministicOffsetBps: number
+  baseline: Omit<CloutBaselineSignals, 'source'>
+}
+
+/** Human-made, vertical clips selected for the current devnet prediction demo. */
+export const predictionDemoPostIds = [
+  'youtube-_72h8SbCgqE',
+  'youtube-UW2tv5OOpgI',
+  'youtube-HKdAMTdCcwA',
+] as const
+
+const CALIBRATION_DOMAIN = 'clout:target-calibration:v1\0'
+
+function finiteInteger(value: number, name: string, minimum = 0) {
+  if (!Number.isSafeInteger(value) || value < minimum) throw new Error(`${name} is invalid.`)
+}
+
+function betaBinomialMoments(successes: number, trials: number, futureTrials: number) {
+  const alpha = successes + 0.5
+  const beta = trials - successes + 0.5
+  const total = alpha + beta
+  const mean = (futureTrials * alpha) / total
+  const variance = (futureTrials * alpha * beta * (total + futureTrials)) / (total * total * (total + 1))
+  return { mean, variance }
+}
+
+/**
+ * Places the target near the posterior predictive median so neither outcome is
+ * deliberately easy. Inputs are Clout-owned eligible activity; this boundary
+ * intentionally accepts no upstream-platform counters.
+ */
+export function calibratePredictionTarget(input: {
+  postId: string
+  metric: CalibratedMetric
+  observationSeconds: number
+  baseline: CloutBaselineSignals
+}): TargetCalibration {
+  const { baseline } = input
+  if (!input.postId.trim()) throw new Error('postId is required.')
+  if (!baseline.source.trim()) throw new Error('baseline.source is required.')
+  finiteInteger(input.observationSeconds, 'observationSeconds', 1)
+  finiteInteger(baseline.windowSeconds, 'baseline.windowSeconds', 1)
+  finiteInteger(baseline.eligibleAudience, 'baseline.eligibleAudience', 1)
+  for (const [name, value] of Object.entries({
+    uniqueLikers: baseline.uniqueLikers,
+    uniqueCommenters: baseline.uniqueCommenters,
+    qualifiedBackers: baseline.qualifiedBackers,
+  })) {
+    finiteInteger(value, `baseline.${name}`)
+    if (value > baseline.eligibleAudience) throw new Error(`baseline.${name} exceeds the eligible audience.`)
+  }
+
+  // Unique reach grows sublinearly because the same Seeker may return during a
+  // longer window. Square-root scaling avoids assuming every view is a new user.
+  const projectedEligibleAudience = Math.max(
+    1,
+    Math.round(baseline.eligibleAudience * Math.sqrt(input.observationSeconds / baseline.windowSeconds)),
+  )
+  const moments = {
+    uniqueLikers: betaBinomialMoments(
+      baseline.uniqueLikers,
+      baseline.eligibleAudience,
+      projectedEligibleAudience,
+    ),
+    uniqueCommenters: betaBinomialMoments(
+      baseline.uniqueCommenters,
+      baseline.eligibleAudience,
+      projectedEligibleAudience,
+    ),
+    qualifiedBackers: betaBinomialMoments(
+      baseline.qualifiedBackers,
+      baseline.eligibleAudience,
+      projectedEligibleAudience,
+    ),
+  }
+  const selected =
+    input.metric === 'momentum'
+      ? {
+          mean:
+            moments.uniqueLikers.mean + 3 * moments.uniqueCommenters.mean + 8 * moments.qualifiedBackers.mean,
+          variance:
+            moments.uniqueLikers.variance +
+            9 * moments.uniqueCommenters.variance +
+            64 * moments.qualifiedBackers.variance,
+        }
+      : moments[input.metric]
+  const standardDeviation = Math.sqrt(selected.variance)
+  const digest = createHash('sha256')
+    .update(CALIBRATION_DOMAIN)
+    .update(input.postId)
+    .update('\0')
+    .update(input.metric)
+    .digest()
+  // At most +/-0.20 sigma: varied enough to avoid repeated round thresholds,
+  // still centered in the genuinely uncertain region around the median.
+  const deterministicOffsetBps = Math.round((digest.readUInt32BE(0) / 0xffffffff - 0.5) * 4_000)
+  const rawTarget = selected.mean + standardDeviation * (deterministicOffsetBps / 10_000)
+  const maximum = input.metric === 'momentum' ? projectedEligibleAudience * 12 : projectedEligibleAudience
+  const target = Math.max(1, Math.min(maximum, Math.round(rawTarget)))
+  const lowerBound = Math.max(0, Math.floor(selected.mean - standardDeviation))
+  const upperBound = Math.min(maximum, Math.ceil(selected.mean + standardDeviation))
+
+  return {
+    version: 'clout-target-v1',
+    source: baseline.source,
+    metric: input.metric,
+    target,
+    expectedValue: Number(selected.mean.toFixed(3)),
+    lowerBound,
+    upperBound,
+    projectedEligibleAudience,
+    deterministicOffsetBps,
+    baseline: {
+      windowSeconds: baseline.windowSeconds,
+      eligibleAudience: baseline.eligibleAudience,
+      uniqueLikers: baseline.uniqueLikers,
+      uniqueCommenters: baseline.uniqueCommenters,
+      qualifiedBackers: baseline.qualifiedBackers,
+    },
+  }
+}
+
+export function predictionQuestion(metric: CalibratedMetric, target: number) {
+  finiteInteger(target, 'target', 1)
+  if (metric === 'momentum') return `Will this video hit ${target} Momentum?`
+  if (metric === 'uniqueLikers') return `Will ${target} verified Seekers like this?`
+  if (metric === 'uniqueCommenters') return `Will ${target} verified Seekers join the conversation?`
+  return `Will ${target} verified Seekers back this post?`
+}
+
 export const judgeDemoCaller = {
   wallet: 'FHGzadSUagqtU7tFerCuP8xsRyDq6njPgx5992NfPXim',
   sgtMint: '2PcHkY7ccsfLGbx6pRADdThFB9NN2qvWo7EKDqEiXV6y',
@@ -27,8 +178,8 @@ export function bootstrapTimeline(now: number, index: number) {
   return index === 0
     ? { close: now + 30 * 24 * 60 * 60, observationSeconds: 2 * 24 * 60 * 60, grace: 900, challenge: 900 }
     : index === 1
-      ? { close: now + 45 * 60, observationSeconds: 4 * 60 * 60, grace: 300, challenge: 300 }
-      : { close: now + 2 * 60 * 60, observationSeconds: 20 * 60, grace: 60, challenge: 60 }
+      ? { close: now + 30 * 24 * 60 * 60, observationSeconds: 4 * 60 * 60, grace: 300, challenge: 300 }
+      : { close: now + 30 * 24 * 60 * 60, observationSeconds: 20 * 60, grace: 60, challenge: 60 }
 }
 
 export function shouldInitializeMissingConfig(mode: string, error: unknown) {

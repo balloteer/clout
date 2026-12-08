@@ -106,6 +106,7 @@ export interface PredictionView {
   outcome: PredictionMarket['outcome']
   observedValue: number | null
   evidenceHash: string | null
+  targetCalibration: NonNullable<PredictionMarket['rules']>['targetCalibration'] | null
   position: PredictionPositionView | null
 }
 
@@ -183,6 +184,7 @@ export class PredictionService {
       outcome: market.outcome,
       observedValue: market.observedValue,
       evidenceHash: market.evidenceHash,
+      targetCalibration: market.rules?.targetCalibration ?? null,
       position: position && {
         side: position.side,
         stake: position.stake,

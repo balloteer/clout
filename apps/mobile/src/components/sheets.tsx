@@ -676,10 +676,13 @@ export function CommentsSheet({
   }
   useEffect(() => {
     let active = true
-    if (API_URL && !post.source)
+    if (API_URL)
       void api<{ comments: ApiComment[] }>(`/v1/posts/${post.id}/comments`)
         .then((result) => {
-          if (active) setItems(result.comments.map(presentComment))
+          if (active) {
+            const merged = [...result.comments.map(presentComment), ...(sampleComments[post.id] ?? [])]
+            setItems([...new Map(merged.map((item) => [item.id, item])).values()])
+          }
         })
         .catch(() => {
           if (active) setError('Could not load comments. Try reopening this post.')
@@ -688,27 +691,24 @@ export function CommentsSheet({
       active = false
     }
   }, [post.id, post.sample, post.source])
-  if (post.source) {
-    const source = post.source
-    return (
-      <Sheet title="Original conversation" onClose={onClose}>
-        <Txt style={s.helper}>
-          This video was shared by @{source.handle}. Join the conversation on their original post.
-        </Txt>
-        <Button
-          onPress={() =>
-            void Linking.openURL(source.url).catch(() => setError('Could not open the original post.'))
-          }
-        >
-          View conversation on X
-        </Button>
-        {!!error && <Txt style={s.error}>{error}</Txt>}
-      </Sheet>
-    )
-  }
   return (
-    <Sheet title={`The conversation (${items.length})`} onClose={onClose}>
+    <Sheet title={`The conversation (${Math.max(post.comments, items.length)})`} onClose={onClose}>
       {post.sample && <Txt style={s.helper}>Sample discussion</Txt>}
+      {post.source && (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`View original post by ${post.source.handle}`}
+          onPress={() =>
+            void Linking.openURL(post.source!.url).catch(() => setError('Could not open the original post.'))
+          }
+          style={s.sourceDiscussion}
+        >
+          <Icon name="open-outline" size={17} color={c.sky} />
+          <Txt style={{ color: c.sky, fontSize: 12, fontWeight: '700' }}>
+            Original post · @{post.source.handle}
+          </Txt>
+        </Pressable>
+      )}
       <View style={{ gap: 23, paddingVertical: 20 }}>
         {items.map((item, index) => (
           <View key={item.id} style={{ flexDirection: 'row', gap: 11 }}>
@@ -812,6 +812,17 @@ const s = StyleSheet.create({
     borderRadius: 24,
   },
   helper: { fontSize: 13, color: c.muted, textAlign: 'center', marginVertical: 15 },
+  sourceDiscussion: {
+    minHeight: 44,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: c.line,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   error: { fontSize: 13, color: c.orange, marginTop: 16, lineHeight: 20 },
   post: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 },
   thumb: { width: 36, height: 42, borderRadius: 8 },

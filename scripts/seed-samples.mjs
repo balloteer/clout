@@ -8,7 +8,7 @@ import { Connection } from '@solana/web3.js'
 import { createMarketService, DEVNET_GENESIS_HASH } from '../packages/markets/src/index.ts'
 import { demoPosts, demoProfiles } from '../apps/api/src/fixtures.ts'
 import { sampleContent } from '../packages/shared/src/sample-content.ts'
-import { originalCuratedContent } from '../packages/shared/src/curated-content.ts'
+import { archivedCuratedContent, originalCuratedContent } from '../packages/shared/src/curated-content.ts'
 import { sampleMarkets, sampleQuoteMint, sampleMarketConfig } from '../packages/shared/src/sample-markets.ts'
 import { validateTarget, SetupError } from './db-setup.mjs'
 import { databaseTls } from './db-tls.mjs'
@@ -25,17 +25,22 @@ export function buildSampleSeed(mediaOrigin, registry = sampleMarkets) {
     origin.hash
   )
     throw new SetupError('Use an HTTPS API origin, or a loopback HTTP API for local development.')
-  if (Object.keys(registry).length !== demoPosts.length || demoPosts.length < 68 || demoPosts.length > 100)
+  if (
+    Object.keys(registry).length < 68 ||
+    Object.keys(registry).length > demoPosts.length ||
+    demoPosts.length < 68 ||
+    demoPosts.length > 100
+  )
     throw new SetupError(
       'The verified active and archived market catalog is incomplete or exceeds the feed bound.',
     )
   const mints = new Set()
   const pools = new Set()
-  for (const post of demoPosts) {
-    const market = registry[post.id]
+  for (const [postId, market] of Object.entries(registry)) {
     if (
+      !demoPosts.some((post) => post.id === postId) ||
       !market ||
-      market.postId !== post.id ||
+      market.postId !== postId ||
       !market.creatorWallet ||
       !market.signature ||
       !market.baseMint ||
@@ -49,8 +54,10 @@ export function buildSampleSeed(mediaOrigin, registry = sampleMarkets) {
   }
   const posts = demoPosts.map((post) => ({
     ...post,
-    creatorWallet: registry[post.id].creatorWallet,
-    market: { baseMint: registry[post.id].baseMint, dbcPool: registry[post.id].dbcPool },
+    creatorWallet: registry[post.id]?.creatorWallet ?? post.creatorWallet,
+    market: registry[post.id]
+      ? { baseMint: registry[post.id].baseMint, dbcPool: registry[post.id].dbcPool }
+      : null,
     videoUrl: new URL(post.videoUrl, origin).href,
     thumbnailUrl: new URL(post.thumbnailUrl, origin).href,
   }))
@@ -69,7 +76,7 @@ export function buildSampleSeed(mediaOrigin, registry = sampleMarkets) {
   )
   return { posts, profiles }
 }
-const fingerprint = (post) =>
+const fingerprint = (post, includeCreatedAt = true) =>
   JSON.stringify([
     post.id,
     post.creatorWallet,
@@ -79,7 +86,7 @@ const fingerprint = (post) =>
     post.thumbnailUrl,
     post.demo,
     post.streamUid,
-    post.createdAt,
+    includeCreatedAt ? post.createdAt : null,
     post.tags,
     post.source
       ? [
@@ -113,10 +120,12 @@ export async function seedInTransaction(db, seed, apply = false) {
       row.creator_wallet === previous?.creatorWallet &&
       row.status === previous?.status &&
       row.stream_uid === previous?.streamUid
-    if (consistent && fingerprint(previous) === fingerprint(post)) {
+    // Editorial reordering must not rewrite the immutable timestamp already
+    // stored for an otherwise identical catalog post.
+    if (consistent && fingerprint(previous, false) === fingerprint(post, false)) {
       if ((previous.feedHidden === true) !== (post.feedHidden === true)) {
         if (
-          !originalCuratedContent.some((entry) => entry.id === post.id) ||
+          !archivedCuratedContent.some((entry) => entry.id === post.id) ||
           previous.demo !== true ||
           !previous.market
         )
@@ -174,7 +183,8 @@ export async function seedInTransaction(db, seed, apply = false) {
       )
       if (
         updated.rows.length !== 1 ||
-        fingerprint(updated.rows[0].data) !== fingerprint(post) ||
+        fingerprint(updated.rows[0].data, false) !== fingerprint(post, false) ||
+        updated.rows[0].data.createdAt !== byId.get(post.id)?.data?.createdAt ||
         updated.rows[0].data.feedHidden !== (post.feedHidden === true)
       )
         throw new SetupError('Catalog visibility update failed; transaction must be rolled back.')

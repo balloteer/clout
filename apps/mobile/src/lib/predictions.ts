@@ -46,6 +46,24 @@ export type PredictionView = {
   outcome: PredictionOutcome
   observedValue: number | string | null
   evidenceHash: string | null
+  targetCalibration?: {
+    version: 'clout-target-v1'
+    source: string
+    metric: 'momentum' | 'uniqueLikers' | 'uniqueCommenters' | 'qualifiedBackers'
+    target: number
+    expectedValue: number
+    lowerBound: number
+    upperBound: number
+    projectedEligibleAudience: number
+    deterministicOffsetBps: number
+    baseline: {
+      windowSeconds: number
+      eligibleAudience: number
+      uniqueLikers: number
+      uniqueCommenters: number
+      qualifiedBackers: number
+    }
+  } | null
   position: PredictionPosition | null
 }
 

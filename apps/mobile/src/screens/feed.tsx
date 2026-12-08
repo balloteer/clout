@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Image,
   Linking,
@@ -13,7 +13,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient'
 import { useApp } from '../lib/store'
 import { imageSource, type Post } from '../lib/data'
-import { filterFeedPosts, type FeedFilter } from '../lib/catalog'
+import { filterFeedPosts, orderFeedPosts, provenFeedPostIds, type FeedFilter } from '../lib/catalog'
 import { colors as c } from '../lib/theme'
 import { Avatar, Icon, Txt, type IconName } from '../components/ui'
 import { FeedVideo, type PlaybackStatus } from '../components/feed-video'
@@ -28,6 +28,7 @@ import {
 // Seeker's 1200 × 2670 portrait panel. Each swipe advances one full video.
 const SEEKER_ASPECT = 1200 / 2670
 const MODULE_STARTED_AT = Date.now()
+const ignorePlaybackStatus = (_status: PlaybackStatus) => {}
 
 type FeedProps = {
   onBack: (post: Post) => void
@@ -42,6 +43,7 @@ type FeedProps = {
   bottomInset?: number
   immersive?: boolean
   obscured?: boolean
+  orderToken: string
 }
 export function Feed({
   onBack,
@@ -56,16 +58,23 @@ export function Feed({
   bottomInset = 0,
   immersive = false,
   obscured = false,
+  orderToken,
 }: FeedProps) {
   const { posts, following, predictions } = useApp()
   const { fontScale } = useWindowDimensions()
-  const feedPosts = initialPost
-    ? [
-        posts.find((p) => p.id === initialPost.id) ?? initialPost,
-        ...posts.filter((p) => p.id !== initialPost.id),
-      ]
-    : posts
-  const list = filterFeedPosts(feedPosts, filter, following)
+  const feedPosts = useMemo(
+    () =>
+      orderFeedPosts(posts, {
+        seed: orderToken,
+        predictionPostIds: Object.keys(predictions),
+        preferredPostIds: provenFeedPostIds,
+        pinnedPost: initialPost
+          ? (posts.find((post) => post.id === initialPost.id) ?? initialPost)
+          : undefined,
+      }),
+    [initialPost, orderToken, posts, predictions],
+  )
+  const list = filterFeedPosts(feedPosts, filter, following, Object.keys(predictions))
   const [muted, setMuted] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const pager = useRef<PostPagerHandle>(null)
@@ -82,6 +91,9 @@ export function Feed({
   )
   const currentId = list[index]?.id
   const separateTabs = immersive && (frameWidth < 360 || fontScale > 1.2)
+  useEffect(() => {
+    if (currentId && !list.some((post) => post.id === activePostId)) onPostChange(currentId)
+  }, [activePostId, currentId, list, onPostChange])
   useEffect(() => {
     if (frameHeight > 0 && (currentId !== lastScrolledId.current || index !== lastScrolledIndex.current)) {
       pager.current?.scrollToOffset({ offset: index * frameHeight, animated: false })
@@ -117,7 +129,7 @@ export function Feed({
           {list.length ? (
             <PostPager
               listRef={pager}
-              key={`${filter}:${frameHeight}`}
+              key={`${filter}:${frameHeight}:${orderToken}`}
               testID="vertical-video-feed"
               data={list}
               keyExtractor={(post) => post.id}
@@ -142,10 +154,11 @@ export function Feed({
               })}
               scrollEventThrottle={32}
               onPageSettled={selectPage}
-              renderItem={({ item }) => (
+              renderItem={({ item, index: itemIndex }) => (
                 <PostPage
                   post={item}
                   active={item.id === currentId}
+                  preload={itemIndex === index + 1}
                   width={frameWidth}
                   height={frameHeight}
                   muted={muted}
@@ -238,6 +251,7 @@ export function Feed({
 function PostPage({
   post,
   active,
+  preload,
   width,
   height,
   muted,
@@ -245,6 +259,7 @@ function PostPage({
 }: {
   post: Post
   active: boolean
+  preload: boolean
   width: number
   height: number
   muted: boolean
@@ -267,14 +282,14 @@ function PostPage({
         style={StyleSheet.absoluteFill}
         resizeMode={post.videoFit ?? 'cover'}
       />
-      {active && (
+      {(active || preload) && (
         <FeedVideo
           key={`${post.id}:${retry}`}
           source={post.video}
-          muted={muted}
-          paused={paused || obscured}
+          muted={active ? muted : true}
+          paused={!active || paused || obscured}
           fit={post.videoFit}
-          onStatus={setStatus}
+          onStatus={active ? setStatus : ignorePlaybackStatus}
           playRequestRef={playRequest}
         />
       )}
@@ -439,7 +454,7 @@ function PostOverlay({
           >
             <Icon name="open-outline" size={14} />
             <Txt numberOfLines={1} style={{ fontSize: 11, flex: 1 }}>
-              @{post.source.handle} · X ·{' '}
+              @{post.source.handle} · {sourcePlatform(post.source.url)} ·{' '}
               {new Date(post.source.publishedAt).toLocaleDateString('en-US', {
                 month: 'short',
                 year: 'numeric',
@@ -450,7 +465,7 @@ function PostOverlay({
           <View pointerEvents="none" style={s.track}>
             <Icon name="musical-notes" size={13} />
             <Txt numberOfLines={1} style={{ fontSize: 11, flex: 1 }}>
-              {post.sample ? 'Sample clip · Blender Foundation' : 'Original audio'}
+              {post.sample ? 'Licensed sample audio' : 'Original audio'}
             </Txt>
           </View>
         )}
@@ -468,11 +483,11 @@ function CallChip({ prediction, onPress }: { prediction: PredictionView; onPress
     return () => clearInterval(timer)
   }, [])
   const phase = normalizedPredictionPhase(prediction.phase)
-  const status =
+  const meta =
     phase === 'prediction'
-      ? `CALL IT · ${formatPercentBps(prediction.yesBps)} YES · ${compactRemaining(prediction.predictionClosesAt, now)}`
+      ? `CALL IT · ${formatPercentBps(prediction.yesBps)} YES · LOCKS ${compactRemaining(prediction.predictionClosesAt, now)}`
       : phase === 'observation'
-        ? `LOCKED · ${formatPercentBps(prediction.yesBps)} YES · ${compactRemaining(prediction.observationEndsAt, now)}`
+        ? `LOCKED · ${formatPercentBps(prediction.yesBps)} YES · RESULT ${compactRemaining(prediction.observationEndsAt, now)}`
         : phase === 'resolving'
           ? 'REVIEW · CHECKING EVIDENCE'
           : phase === 'void'
@@ -481,16 +496,27 @@ function CallChip({ prediction, onPress }: { prediction: PredictionView; onPress
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open Clout Call. Crowd split ${formatPercentBps(prediction.yesBps)} yes.`}
+      accessibilityLabel={`${prediction.title}. ${meta}. Open Clout Call.`}
       onPress={onPress}
       style={s.callChip}
     >
       <Icon name="flash" size={13} color={c.ink} />
-      <Txt numberOfLines={1} style={s.callChipText}>
-        {status}
-      </Txt>
+      <View style={s.callChipCopy}>
+        <Txt numberOfLines={2} style={s.callChipTitle}>
+          {prediction.title}
+        </Txt>
+        <Txt numberOfLines={1} style={s.callChipMeta}>
+          {meta}
+        </Txt>
+      </View>
     </Pressable>
   )
+}
+function sourcePlatform(url: string) {
+  const normalized = url.toLowerCase()
+  if (normalized.includes('youtube.com/') || normalized.includes('youtu.be/')) return 'YouTube Shorts'
+  if (normalized.includes('x.com/') || normalized.includes('twitter.com/')) return 'X'
+  return 'Original'
 }
 function formatCount(value: number) {
   return value >= 1000 ? `${(value / 1000).toFixed(1)}K` : `${value}`
@@ -600,17 +626,20 @@ const s = StyleSheet.create({
   },
   caption: { position: 'absolute', left: 16, right: 78, gap: 7 },
   callChip: {
-    minHeight: 36,
+    minHeight: 50,
     maxWidth: '100%',
     alignSelf: 'flex-start',
-    paddingHorizontal: 11,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     borderRadius: 11,
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    alignItems: 'flex-start',
+    gap: 7,
     backgroundColor: c.lime,
   },
-  callChipText: { color: c.ink, fontSize: 11, lineHeight: 16, fontWeight: '900', flexShrink: 1 },
+  callChipCopy: { flexShrink: 1, gap: 1 },
+  callChipTitle: { color: c.ink, fontSize: 12, lineHeight: 15, fontWeight: '900' },
+  callChipMeta: { color: c.ink, fontSize: 9, lineHeight: 12, fontWeight: '800' },
   creator: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   creatorName: { fontWeight: '700', fontSize: 14, flex: 1 },
   captionText: { fontSize: 15, lineHeight: 21, fontWeight: '600' },

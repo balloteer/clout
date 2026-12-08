@@ -1,4 +1,10 @@
-# Licensed sample footage
+# Media credits
+
+## Featured creator posts
+
+The app bundles four 720×1280 portrait excerpts from the publishers' official YouTube Shorts for reliable devnet-demo playback: [Red Bull](https://www.youtube.com/shorts/_72h8SbCgqE), [Dude Perfect](https://www.youtube.com/shorts/HKdAMTdCcwA), [Zach King](https://www.youtube.com/shorts/UW2tv5OOpgI), and [Nick DiGiovanni](https://www.youtube.com/shorts/8nlWfe0Ja7k). Each post keeps its original publisher, publication date, and source link in the UI. Their inclusion does not imply endorsement or transfer content rights. Public availability does not grant redistribution rights; a production release should use the publishers' permitted integrations or obtain authorization.
+
+The Red Bull, Zach King, and Dude Perfect posts have separate devnet prediction markets. Their deterministic display likes and preview comments are presentation-only. They are neither upstream-platform metrics nor finalized Clout actions, and they never enter the first-party prediction evidence ledger.
 
 The app bundles **50 distinct portrait excerpts**: 20 from Big Buck Bunny, 20 from Sintel, and 10 from Caminandes: Gran Dillama. Forty-nine excerpts are ten seconds; the opening Caminandes excerpt is five seconds to exclude its title. Source intervals do not overlap within a film. The 100 video/poster files total approximately 34 MB.
 
@@ -10,7 +16,7 @@ The app bundles **50 distinct portrait excerpts**: 20 from Big Buck Bunny, 20 fr
 
 Caminandes uses the **current license on the official film asset 2363**, which is CC BY 4.0. The exact asset's license can also be read in the [official asset detail](https://studio.blender.org/projects/api/assets/2363/?site_context=featured_artwork). Big Buck Bunny uses the original 720p film, not the later Sunflower remaster. Audio remains combined with the film excerpts; the separately distributed music score is not used.
 
-Clout modifications: extracts shortened, center-cropped and resized to **480 × 1068 (40:89)**, encoded as H.264/AAC at 24 fps; poster JPGs extracted from their matching clips. No AI-generated imagery or replacement audio is used. The original films are wider than the portrait screen, so cropping changes the composition. Captions and “sample” creator labels are editorial demonstration content, not claims of authorship, endorsement, registered .skr names, or wallet ownership. Social counts start at zero and use actual app activity thereafter.
+Clout modifications: extracts shortened, center-cropped and resized to **480 × 1068 (40:89)**, encoded as H.264/AAC at 24 fps; poster JPGs extracted from their matching clips. No AI-generated imagery or replacement audio is used. The original films are wider than the portrait screen, so cropping changes the composition. Captions and “sample” creator labels are editorial demonstration content, not claims of authorship, endorsement, registered .skr names, or wallet ownership. Deterministic display engagement is added to these demo posts and remains separate from real app activity and prediction evidence.
 
 Devnet markets can be attached to these posts independently of their sample-footage status. These test tokens do not convey rights in the underlying films. Film credits and licenses remain attached to the content.
 

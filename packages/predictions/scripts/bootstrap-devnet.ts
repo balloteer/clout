@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { chmod, mkdir, open, readFile, rename } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js'
+import { Connection, Keypair, PublicKey, Transaction, type FetchFn } from '@solana/web3.js'
 import { TOKEN_PROGRAM_ID, getAccount, getAssociatedTokenAddressSync } from '@solana/spl-token'
 import bs58 from 'bs58'
 import {
@@ -20,41 +20,79 @@ import {
 } from '../src/index.js'
 import {
   bootstrapTimeline,
+  calibratePredictionTarget,
   judgeDemoCaller,
   predictionIdentityHash,
+  predictionDemoPostIds,
+  predictionQuestion,
   shouldInitializeMissingConfig,
   sourcePostPublisher,
   sourcePublisherWalletIdentity,
 } from './bootstrap-plan.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
-const directory = resolve(root, '.tooling/devnet/predictions')
+// Keep the immutable legacy markets and their user positions intact. Successor
+// markets use a separate journal so reruns can never overwrite signed history.
+const directory = resolve(root, '.tooling/devnet/predictions-successor')
 const mode = process.argv[2] ?? 'verify'
 if (!['run', 'verify'].includes(mode) || process.argv.length > 3) throw new Error('Use run or verify.')
 
-const posts = [
+const bootstrapPosts = [
   {
-    postId: 'x-2098379694240338135',
-    title: 'Will this video hit 120 Momentum?',
+    postId: predictionDemoPostIds[0],
     metric: 'momentum' as const,
-    target: 120,
     backingThreshold: 10,
+    baseline: {
+      source: 'clout-reviewed-seed-cohort-2026-12-08',
+      windowSeconds: 2 * 24 * 60 * 60,
+      eligibleAudience: 24,
+      uniqueLikers: 8,
+      uniqueCommenters: 3,
+      qualifiedBackers: 3,
+    },
   },
   {
-    postId: 'x-1991160618393506023',
-    title: 'Will 35 verified Seekers like this?',
+    postId: predictionDemoPostIds[1],
     metric: 'uniqueLikers' as const,
-    target: 35,
     backingThreshold: 0,
+    baseline: {
+      source: 'clout-reviewed-seed-cohort-2026-12-08',
+      windowSeconds: 4 * 60 * 60,
+      eligibleAudience: 24,
+      uniqueLikers: 9,
+      uniqueCommenters: 3,
+      qualifiedBackers: 2,
+    },
   },
   {
-    postId: 'x-2094722038090871169',
-    title: 'Will 12 verified Seekers join the conversation?',
+    postId: predictionDemoPostIds[2],
     metric: 'uniqueCommenters' as const,
-    target: 12,
     backingThreshold: 0,
+    baseline: {
+      source: 'clout-reviewed-seed-cohort-2026-12-08',
+      windowSeconds: 20 * 60,
+      eligibleAudience: 24,
+      uniqueLikers: 7,
+      uniqueCommenters: 4,
+      qualifiedBackers: 2,
+    },
   },
 ] as const
+const posts = bootstrapPosts.map((post, index) => {
+  const timeline = bootstrapTimeline(0, index)
+  const calibration = calibratePredictionTarget({
+    postId: post.postId,
+    metric: post.metric,
+    observationSeconds: timeline.observationSeconds,
+    baseline: post.baseline,
+  })
+  return {
+    ...post,
+    target: calibration.target,
+    title: predictionQuestion(post.metric, calibration.target),
+    calibration,
+  }
+})
 const stakePlan = [
   [25, 18, 22, 31],
   [15, 35, 28, 20],
@@ -65,8 +103,26 @@ const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 const rpcUrl = requiredEnv('SOLANA_DEVNET_RPC_URL')
 const mint = new PublicKey(requiredEnv('SKR_DEVNET_MINT'))
 const programId = new PublicKey(process.env.PREDICTION_PROGRAM_ID ?? CLOUT_PREDICTIONS_PROGRAM_ID)
+const rpcPaceMs = Number(process.env.PREDICTION_BOOTSTRAP_RPC_PACE_MS ?? 1_250)
+if (!Number.isInteger(rpcPaceMs) || rpcPaceMs < 0 || rpcPaceMs > 10_000)
+  throw new Error('PREDICTION_BOOTSTRAP_RPC_PACE_MS must be 0-10000.')
+const directFetch = globalThis.fetch
+let fetchQueue = Promise.resolve()
+let previousRequestAt = 0
+const pacedFetch: FetchFn = async (input, init) => {
+  const ready = fetchQueue.then(async () => {
+    const wait = Math.max(0, previousRequestAt + rpcPaceMs - Date.now())
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
+    previousRequestAt = Date.now()
+  })
+  fetchQueue = ready.catch(() => undefined)
+  await ready
+  return directFetch(input, init)
+}
 const connection = new Connection(rpcUrl, {
   commitment: 'confirmed',
+  fetch: pacedFetch,
+  disableRetryOnRateLimit: true,
   confirmTransactionInitialTimeout: 60_000,
 })
 const client = new PredictionClient({
@@ -74,7 +130,8 @@ const client = new PredictionClient({
   rpcUrl,
   skrMint: mint.toBase58(),
   programId: programId.toBase58(),
-  rpcTimeoutMs: 15_000,
+  rpcTimeoutMs: 60_000,
+  fetch: pacedFetch,
 })
 
 type PlanMarket = {
@@ -86,6 +143,25 @@ type PlanMarket = {
   marketId: string
   address: string
   creatorSgtMint: string | null
+  /** Absent only on the already-deployed legacy demo manifest. */
+  calibration?: (typeof posts)[number]['calibration']
+  rules: {
+    version: 1
+    metric: (typeof posts)[number]['metric']
+    target: number
+    backingThreshold: number
+    predictionClose: number
+    observationStart: number
+    observationEnd: number
+    finalityGraceSeconds: number
+    challengeDelaySeconds: number
+    stakeMin: string
+    stakeCap: string
+    minParticipantsPerSide: number
+    policyVersion: number
+    queryVersion: 'clout-prediction-v1'
+    targetCalibration: (typeof posts)[number]['calibration']
+  }
   args: CreatePredictionMarketArgs
 }
 type Manifest = {
@@ -291,6 +367,7 @@ async function createManifest(
       minParticipantsPerSide: 2,
       policyVersion: 1,
       queryVersion: 'clout-prediction-v1',
+      targetCalibration: post.calibration,
     }
     return {
       postId: post.postId,
@@ -301,6 +378,8 @@ async function createManifest(
       marketId,
       address: deriveMarket(marketId, programId).toBase58(),
       creatorSgtMint,
+      calibration: post.calibration,
+      rules,
       args: {
         creatorWallet: creator.wallet,
         creatorIdentityHash: predictionIdentityHash(creatorSgtMint),
@@ -385,6 +464,7 @@ async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
       onchainAddress: planned.address,
       postHash: market.postHash,
       rulesHash: market.rulesHash,
+      rules: planned.rules,
       creatorWallet: market.creatorWallet,
       creatorSgtMint: planned.creatorSgtMint,
       creatorIdentityHash: market.creatorIdentityHash,

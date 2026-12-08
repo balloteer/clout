@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { demoCommentPreviews, demoEngagement } from '../../../packages/shared/src/demo-engagement.js'
 import {
   MarketError,
   type MarketService,
@@ -285,6 +286,9 @@ export function createApp(options: AppOptions) {
       hydratedPrediction === undefined && options.predictions
         ? await options.predictions.forPost(post.id, wallet)
         : (hydratedPrediction ?? null)
+    const liveLikes = summary ? summary.likes : await repository.likes(post.id, wallet)
+    const liveCommentCount = summary ? summary.commentCount : (await repository.listComments(post.id)).length
+    const seeded = post.demo ? demoEngagement(post.id) : { likes: 0, comments: 0 }
     return {
       ...post,
       videoUrl:
@@ -299,8 +303,8 @@ export function createApp(options: AppOptions) {
       creator: await presentProfile(
         summary ? summary.creator : await repository.getProfile(post.creatorWallet),
       ),
-      likes: summary ? summary.likes : await repository.likes(post.id, wallet),
-      commentCount: summary ? summary.commentCount : (await repository.listComments(post.id)).length,
+      likes: { ...liveLikes, count: liveLikes.count + seeded.likes },
+      commentCount: liveCommentCount + seeded.comments,
       ...(prediction ? { prediction } : {}),
     }
   }
@@ -690,16 +694,39 @@ export function createApp(options: AppOptions) {
           )
         }
         const comments = await repository.listComments(post.id)
+        const previews = post.demo
+          ? demoCommentPreviews(post.id).map((comment, index) => ({
+              id: comment.id,
+              postId: post.id,
+              wallet: `demo-${comment.name}`,
+              body: comment.text,
+              createdAt: new Date(Date.UTC(2026, 9, 12, 12, index)).toISOString(),
+              creator: {
+                wallet: `demo-${comment.name}`,
+                handle: comment.name,
+                displayName: comment.name,
+                bio: 'Demo discussion participant.',
+                avatar: null,
+                seekerVerified: false,
+                reputation: 0,
+              },
+              earlyBacker: false,
+            }))
+          : []
         send(method === 'POST' ? 201 : 200, {
-          comments: await Promise.all(
-            comments.map(async (comment) => ({
-              ...comment,
-              creator: await presentProfile(await repository.getProfile(comment.wallet)),
-              earlyBacker: (await repository.getEvents(comment.wallet)).some(
-                (event) => event.postId === post.id && event.kind === 'buy' && event.finality === 'finalized',
-              ),
-            })),
-          ),
+          comments: [
+            ...(await Promise.all(
+              comments.map(async (comment) => ({
+                ...comment,
+                creator: await presentProfile(await repository.getProfile(comment.wallet)),
+                earlyBacker: (await repository.getEvents(comment.wallet)).some(
+                  (event) =>
+                    event.postId === post.id && event.kind === 'buy' && event.finality === 'finalized',
+                ),
+              })),
+            )),
+            ...previews,
+          ],
         })
         return
       }
@@ -709,7 +736,9 @@ export function createApp(options: AppOptions) {
         const post = await requirePost(likesMatch[1])
         const identitySnapshot = await socialIdentity(wallet, post.id)
         await repository.setLike(post.id, wallet, method === 'POST', identitySnapshot)
-        send(200, await repository.likes(post.id, wallet))
+        const likes = await repository.likes(post.id, wallet)
+        const seededLikes = post.demo ? demoEngagement(post.id).likes : 0
+        send(200, { ...likes, count: likes.count + seededLikes })
         return
       }
       const followsMatch = route.match(/^\/v1\/profiles\/([^/]+)\/follow$/)

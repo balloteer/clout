@@ -32,7 +32,7 @@ export interface Post {
   tags: string[]
   market: { baseMint: string; dbcPool: string } | null
   source?: {
-    provider: 'x' | 'fomo'
+    provider: 'x' | 'fomo' | 'youtube'
     accountHandle: string
     postId: string
     url: string
@@ -172,6 +172,40 @@ export interface PredictionMarket {
   onchainAddress: string
   postHash: string
   rulesHash: string
+  rules?: {
+    version: 1
+    metric: 'momentum' | 'uniqueLikers' | 'uniqueCommenters' | 'qualifiedBackers'
+    target: number
+    backingThreshold: number
+    predictionClose: number
+    observationStart: number
+    observationEnd: number
+    finalityGraceSeconds: number
+    challengeDelaySeconds: number
+    stakeMin: string
+    stakeCap: string
+    minParticipantsPerSide: number
+    policyVersion: number
+    queryVersion: string
+    targetCalibration: {
+      version: 'clout-target-v1'
+      source: string
+      metric: 'momentum' | 'uniqueLikers' | 'uniqueCommenters' | 'qualifiedBackers'
+      target: number
+      expectedValue: number
+      lowerBound: number
+      upperBound: number
+      projectedEligibleAudience: number
+      deterministicOffsetBps: number
+      baseline: {
+        windowSeconds: number
+        eligibleAudience: number
+        uniqueLikers: number
+        uniqueCommenters: number
+        qualifiedBackers: number
+      }
+    }
+  }
   creatorWallet: string
   creatorSgtMint: string | null
   creatorIdentityHash: string | null

@@ -19,6 +19,14 @@ Each identity contributes at most one like, one comment, and one qualified-backe
 
 The exact rule, target, cutoff, source, and edge cases must be visible before a user predicts. `final value >= target` resolves YES.
 
+### Target calibration
+
+Targets are not round-number guesses and do not use like or comment counters reported by X, YouTube, or another upstream platform. Market creation accepts a frozen first-party Clout baseline containing the eligible audience and the unique eligible likers, commenters, and qualified backers observed in a comparable window. It uses a Jeffreys-prior beta-binomial posterior predictive distribution for each identity count. Momentum combines the component means and weighted variances with the published `1 + 3 + 8` formula.
+
+The target is placed within `±0.20` standard deviations of the predictive mean. A domain-separated hash of the Clout post ID and metric chooses that small deterministic offset, so thresholds vary without moving outside the uncertain region to manufacture a desired outcome. The manifest freezes the baseline source, expected value, one-standard-deviation band, projected eligible audience, offset, and algorithm version inside the hashed market rules. This makes the number explainable and reproducible while keeping it independent of prediction-pool stakes.
+
+The current devnet seed cohort is explicitly labeled reviewed demo calibration data. Production market creation must replace it with a timestamped first-party eligible-activity snapshot; demo/system identities, post creators, predictors, blocked identities, and upstream counters cannot enter that snapshot.
+
 ## Phases
 
 Markets use separate prediction and measurement windows:

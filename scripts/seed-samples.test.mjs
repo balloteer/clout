@@ -6,7 +6,11 @@ import postgres from 'postgres'
 import { buildSampleSeed, seedInTransaction } from './seed-samples.mjs'
 import { demoPosts, demoProfiles } from '../apps/api/src/fixtures.ts'
 import { sampleContent } from '../packages/shared/src/sample-content.ts'
-import { originalCuratedContent } from '../packages/shared/src/curated-content.ts'
+import {
+  allCuratedContent,
+  curatedContent,
+  originalCuratedContent,
+} from '../packages/shared/src/curated-content.ts'
 import { PostgresRepository } from '../apps/api/src/postgres.ts'
 
 const catalogSize = demoPosts.length
@@ -47,6 +51,7 @@ test('retiring exact operator catalog posts only changes visibility and preserve
   try {
     await db.transaction((tx) => seedInTransaction(tx, initial, true))
     const previous = (await db.query('select data from public.posts where id=$1', [target])).rows[0].data
+    desired.posts.find((post) => post.id === target).createdAt = '2026-12-08T00:00:00.000Z'
     await db.query('insert into public.likes(wallet,post_id) values($1,$2)', [previous.creatorWallet, target])
     const event = {
       postId: target,
@@ -108,18 +113,21 @@ test('demo seed binds active and archived attributed posts to distinct markets a
   assert.equal(
     seed.posts.filter((post) => post.videoUrl.startsWith('https://api.clout.example/v1/samples/media/'))
       .length,
-    50,
+    sampleContent.length +
+      curatedContent.filter((post) => post.video.startsWith('/v1/samples/media/')).length,
   )
   const curated = seed.posts.filter((post) => post.source)
-  assert.equal(curated.length, catalogSize - 50)
+  assert.equal(curated.length, allCuratedContent.length)
   assert.ok(
-    curated.every(
-      (post) =>
-        post.source.provider === 'x' &&
-        post.source.url.startsWith('https://x.com/') &&
+    curated.every((post) => {
+      const youtube = post.id.startsWith('youtube-')
+      return (
+        post.source.provider === (youtube ? 'youtube' : 'x') &&
+        post.source.url.startsWith(youtube ? 'https://www.youtube.com/' : 'https://x.com/') &&
         post.source.publishedAt &&
-        post.source.accountHandle !== post.creatorWallet,
-    ),
+        post.source.accountHandle !== post.creatorWallet
+      )
+    }),
   )
   assert.throws(() => buildSampleSeed('https://api.example', {}), /incomplete/)
   const duplicate = structuredClone(registry)

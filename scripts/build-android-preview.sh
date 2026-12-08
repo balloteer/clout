@@ -10,8 +10,10 @@ export EXPO_NO_DOTENV=1
 export CLOUT_PREVIEW_USB="${CLOUT_PREVIEW_USB:-0}"
 if [[ "$CLOUT_PREVIEW_USB" == "1" ]]; then
   export EXPO_PUBLIC_API_URL='http://127.0.0.1:8787'
+  CLOUT_APK_OUTPUT='artifacts/clout-demo-usb.apk'
   echo "Building USB preview: keep the Mac API and adb reverse tcp:8787 tcp:8787 running."
 elif [[ "$CLOUT_PREVIEW_USB" == "0" ]]; then
+  CLOUT_APK_OUTPUT='artifacts/clout-preview.apk'
   export EXPO_PUBLIC_API_URL="${CLOUT_PREVIEW_API_URL:-}"
   if [[ -z "$EXPO_PUBLIC_API_URL" ]]; then
     echo "A portable build requires CLOUT_PREVIEW_API_URL; use CLOUT_PREVIEW_USB=1 for USB testing." >&2
@@ -55,8 +57,8 @@ NODE_ENV=production bash scripts/android-env.sh apps/mobile/android/gradlew \
   -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=4
 
 mkdir -p artifacts
-cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk artifacts/clout-preview.apk
-bash scripts/android-env.sh .tooling/android-sdk/build-tools/36.0.0/apksigner verify --verbose artifacts/clout-preview.apk
-bash scripts/android-env.sh .tooling/android-sdk/build-tools/36.0.0/zipalign -c -P 16 4 artifacts/clout-preview.apk
-shasum -a 256 artifacts/clout-preview.apk
-echo "Built artifacts/clout-preview.apk. JavaScript/media are bundled; no Metro server is required."
+cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$CLOUT_APK_OUTPUT"
+bash scripts/android-env.sh .tooling/android-sdk/build-tools/36.0.0/apksigner verify --verbose "$CLOUT_APK_OUTPUT"
+bash scripts/android-env.sh .tooling/android-sdk/build-tools/36.0.0/zipalign -c -P 16 4 "$CLOUT_APK_OUTPUT"
+shasum -a 256 "$CLOUT_APK_OUTPUT"
+echo "Built $CLOUT_APK_OUTPUT. JavaScript/media are bundled; no Metro server is required."

@@ -3,6 +3,7 @@ import { sampleMarkets } from '../../../../packages/shared/src/sample-markets'
 import curatedContent from './curated-content.json'
 import archivedContent from '../../../../packages/shared/src/archived-curated-content.json'
 import type { CuratedContent } from '../../../../packages/shared/src/curated-content'
+import { demoCommentPreviews, demoEngagement } from '../../../../packages/shared/src/demo-engagement'
 import { interleaveMarkets } from './catalog'
 
 export type Post = {
@@ -230,6 +231,24 @@ const sampleAssets: Record<string, { poster: number; video: number }> = {
     video: require('../../assets/media/sample-050.mp4'),
   },
 }
+const curatedAssets: Record<string, { poster: number; video: number }> = {
+  'youtube-_72h8SbCgqE': {
+    poster: require('../../assets/media/viral-redbull-catapult.jpg'),
+    video: require('../../assets/media/viral-redbull-catapult.mp4'),
+  },
+  'youtube-HKdAMTdCcwA': {
+    poster: require('../../assets/media/viral-dude-perfect-targets.jpg'),
+    video: require('../../assets/media/viral-dude-perfect-targets.mp4'),
+  },
+  'youtube-UW2tv5OOpgI': {
+    poster: require('../../assets/media/viral-zach-king-yoga.jpg'),
+    video: require('../../assets/media/viral-zach-king-yoga.mp4'),
+  },
+  'youtube-8nlWfe0Ja7k': {
+    poster: require('../../assets/media/viral-nick-perfect-slice.jpg'),
+    video: require('../../assets/media/viral-nick-perfect-slice.mp4'),
+  },
+}
 const curatedPost = (post: CuratedContent, archived = false): Post => ({
   id: post.id,
   creatorWallet: sampleMarkets[post.id]?.creatorWallet,
@@ -238,12 +257,12 @@ const curatedPost = (post: CuratedContent, archived = false): Post => ({
   caption: post.caption,
   tag: post.tag,
   color: post.tag === 'Solana' ? '#C6FF3D' : post.tag === 'SKR' ? '#FF3D8B' : '#3DB8FF',
-  poster: post.poster,
-  video: post.video,
+  poster: curatedAssets[post.id]?.poster ?? post.poster,
+  video: curatedAssets[post.id]?.video ?? post.video,
   videoFit: archived ? 'contain' : 'cover',
   source: post.source,
-  likes: 0,
-  comments: 0,
+  likes: demoEngagement(post.id).likes,
+  comments: demoEngagement(post.id).comments,
   views: '',
   backers: 0,
   market: !!sampleMarkets[post.id],
@@ -253,7 +272,7 @@ const curatedPost = (post: CuratedContent, archived = false): Post => ({
 export const curatedPosts = curatedContent.map((post) => curatedPost(post))
 // Retired picks stay available to saved collections and existing market holders.
 export const archivedPosts = archivedContent
-  .filter((post) => !curatedContent.some((active) => active.id === post.id))
+  .filter((post) => post.tag !== 'AI' && !curatedContent.some((active) => active.id === post.id))
   .map((post) => curatedPost(post, true))
 const bundledPosts: Post[] = sampleContent.map((post) => {
   const market = sampleMarkets[post.id]
@@ -267,8 +286,8 @@ const bundledPosts: Post[] = sampleContent.map((post) => {
     tag: post.tag,
     color: post.color,
     ...asset,
-    likes: 0,
-    comments: 0,
+    likes: demoEngagement(post.id).likes,
+    comments: demoEngagement(post.id).comments,
     views: '',
     backers: 0,
     market: !!market,
@@ -278,7 +297,8 @@ const bundledPosts: Post[] = sampleContent.map((post) => {
 })
 export const samplePosts: Post[] = interleaveMarkets([...curatedPosts, ...bundledPosts])
 export const allCatalogPosts = [...samplePosts, ...archivedPosts]
-export const sampleComments: Record<string, { id: string; name: string; text: string }[]> = {}
+export const sampleComments: Record<string, { id: string; name: string; text: string }[]> =
+  Object.fromEntries(samplePosts.map((post) => [post.id, demoCommentPreviews(post.id)]))
 export const mediaCredits =
-  `${curatedContent.length} portrait videos from public X posts about Solana, SKR and AI. Publisher attribution, original date and source link accompany each video; source playback requires internet. Earlier picks remain available in saved collections. These creators have not endorsed Clout. ` +
-  '50 licensed sample excerpts from Big Buck Bunny (© 2008 Blender Foundation / www.bigbuckbunny.org) and Sintel (© 2010 Blender Foundation / www.sintel.org), CC BY 3.0; and Caminandes: Gran Dillama (© 2013 Blender Foundation / Blender Studio; director Pablo Vazquez), CC BY 4.0. Clips shortened, cropped and resized; posters extracted from the clips. Sample labels are editorial, not creator wallets or registered .skr names. No social counts are invented. Full credits and source intervals: assets/media/CREDITS.md.'
+  `${curatedContent.length} human-made portrait videos from public creator posts across YouTube and X, spanning viral challenges, Solana and SKR. Publisher attribution, original date and source link accompany each video. Earlier non-AI picks remain available in saved collections. These creators have not endorsed Clout. ` +
+  '50 licensed sample excerpts from Big Buck Bunny (© 2008 Blender Foundation / www.bigbuckbunny.org) and Sintel (© 2010 Blender Foundation / www.sintel.org), CC BY 3.0; and Caminandes: Gran Dillama (© 2013 Blender Foundation / Blender Studio; director Pablo Vazquez), CC BY 4.0. Clips shortened, cropped and resized; posters extracted from the clips. Sample labels are editorial, not creator wallets or registered .skr names. Demo likes and preview comments are presentation-only and never enter verified prediction resolution. Full credits and source intervals: assets/media/CREDITS.md.'
