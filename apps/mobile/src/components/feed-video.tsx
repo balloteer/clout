@@ -8,15 +8,24 @@ export type FeedVideoProps = {
   source: string | number
   muted: boolean
   paused: boolean
+  playbackRate?: number
   fit?: 'cover' | 'contain'
   onStatus: (status: PlaybackStatus) => void
   playRequestRef?: { current: (() => void) | null }
 }
 
-export function FeedVideo({ source, muted, paused, onStatus, fit = 'cover' }: FeedVideoProps) {
+export function FeedVideo({
+  source,
+  muted,
+  paused,
+  playbackRate = 1,
+  onStatus,
+  fit = 'cover',
+}: FeedVideoProps) {
   const player = useVideoPlayer(source, (p) => {
     p.loop = true
     p.muted = muted
+    p.playbackRate = playbackRate
   })
   const { status } = useEvent(player, 'statusChange', { status: player.status })
   useEffect(() => onStatus(status), [onStatus, status])
@@ -25,6 +34,10 @@ export function FeedVideo({ source, muted, paused, onStatus, fit = 'cover' }: Fe
     // eslint-disable-next-line react-hooks/immutability
     player.muted = muted
   }, [muted, player])
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/immutability
+    player.playbackRate = playbackRate
+  }, [playbackRate, player])
   useEffect(() => {
     if (status !== 'readyToPlay') return
     if (paused || AppState.currentState !== 'active') player.pause()

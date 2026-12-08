@@ -1,4 +1,4 @@
-/** Idempotent devnet bootstrap for the three submission markets. Default mode is read-only verify. */
+/** Idempotent devnet bootstrap for every active feed post. Default mode is read-only verify. */
 import { createHash } from 'node:crypto'
 import { chmod, mkdir, open, readFile, rename } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
@@ -24,6 +24,7 @@ import {
   judgeDemoCaller,
   predictionIdentityHash,
   predictionDemoPostIds,
+  predictionFeedPostIds,
   predictionQuestion,
   shouldInitializeMissingConfig,
   sourcePostPublisher,
@@ -37,7 +38,7 @@ const directory = resolve(root, '.tooling/devnet/predictions-successor')
 const mode = process.argv[2] ?? 'verify'
 if (!['run', 'verify'].includes(mode) || process.argv.length > 3) throw new Error('Use run or verify.')
 
-const bootstrapPosts = [
+const originalBootstrapPosts = [
   {
     postId: predictionDemoPostIds[0],
     metric: 'momentum' as const,
@@ -78,6 +79,27 @@ const bootstrapPosts = [
     },
   },
 ] as const
+const coverageMetrics = ['qualifiedBackers', 'momentum', 'uniqueLikers', 'uniqueCommenters'] as const
+const coverageBootstrapPosts = predictionFeedPostIds
+  .slice(predictionDemoPostIds.length)
+  .map((postId, index) => {
+    const metric = coverageMetrics[index % coverageMetrics.length]
+    const eligibleAudience = 24 + (index % 7)
+    return {
+      postId,
+      metric,
+      backingThreshold: metric === 'momentum' || metric === 'qualifiedBackers' ? 10 : 0,
+      baseline: {
+        source: 'clout-reviewed-seed-cohort-2026-12-08',
+        windowSeconds: [2 * 60 * 60, 2 * 24 * 60 * 60, 4 * 60 * 60, 20 * 60][index % 4],
+        eligibleAudience,
+        uniqueLikers: Math.min(eligibleAudience, 7 + (index % 5)),
+        uniqueCommenters: Math.min(eligibleAudience, 2 + (index % 4)),
+        qualifiedBackers: Math.min(eligibleAudience, 2 + (index % 3)),
+      },
+    }
+  })
+const bootstrapPosts = [...originalBootstrapPosts, ...coverageBootstrapPosts]
 const posts = bootstrapPosts.map((post, index) => {
   const timeline = bootstrapTimeline(0, index)
   const calibration = calibratePredictionTarget({
@@ -93,12 +115,25 @@ const posts = bootstrapPosts.map((post, index) => {
     calibration,
   }
 })
-const stakePlan = [
+const originalStakePlan = [
   [25, 18, 22, 31],
   [15, 35, 28, 20],
   [40, 12, 17, 29],
 ] as const
 const sides: readonly PredictionSide[] = ['yes', 'yes', 'no', 'no']
+
+function liquidityPlan(marketIndex: number) {
+  if (marketIndex < originalStakePlan.length)
+    return originalStakePlan[marketIndex].map((amount, walletIndex) => ({
+      amount,
+      side: sides[walletIndex],
+      walletIndex,
+    }))
+  return [
+    { amount: 5, side: 'yes' as const, walletIndex: marketIndex % 2 },
+    { amount: 5, side: 'no' as const, walletIndex: 3 },
+  ]
+}
 const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 const rpcUrl = requiredEnv('SOLANA_DEVNET_RPC_URL')
 const mint = new PublicKey(requiredEnv('SKR_DEVNET_MINT'))
@@ -337,18 +372,18 @@ function assertMarket(actual: PredictionMarketAccount, expected: PlanMarket) {
   if (!exact) throw new Error(`${expected.postId}: onchain frozen market does not match the manifest.`)
 }
 
-async function createManifest(
-  admin: Keypair,
-  resolver: Keypair,
-  gatekeeper: Keypair,
+function planMarkets(
+  plannedPosts: typeof posts,
   marketCounter: string,
   quoteDecimals: number,
+  now: number,
+  indexOffset = 0,
 ) {
-  const now = Math.floor(Date.now() / 1_000)
   const scale = 10n ** BigInt(quoteDecimals)
   const base = BigInt(marketCounter)
-  const markets = posts.map((post, index): PlanMarket => {
-    const marketId = (base + BigInt(index)).toString()
+  return plannedPosts.map((post, localIndex): PlanMarket => {
+    const index = indexOffset + localIndex
+    const marketId = (base + BigInt(localIndex)).toString()
     const creator = sourcePostPublisher
     const creatorSgtMint = sourcePublisherWalletIdentity
     const timeline = bootstrapTimeline(now, index)
@@ -364,7 +399,7 @@ async function createManifest(
       challengeDelaySeconds: timeline.challenge,
       stakeMin: (5n * scale).toString(),
       stakeCap: (100n * scale).toString(),
-      minParticipantsPerSide: 2,
+      minParticipantsPerSide: index < predictionDemoPostIds.length ? 2 : 1,
       policyVersion: 1,
       queryVersion: 'clout-prediction-v1',
       targetCalibration: post.calibration,
@@ -395,10 +430,21 @@ async function createManifest(
         challengeDelaySeconds: timeline.challenge,
         stakeMin: (5n * scale).toString(),
         stakeCap: (100n * scale).toString(),
-        minParticipantsPerSide: 2,
+        minParticipantsPerSide: index < predictionDemoPostIds.length ? 2 : 1,
       },
     }
   })
+}
+
+async function createManifest(
+  admin: Keypair,
+  resolver: Keypair,
+  gatekeeper: Keypair,
+  marketCounter: string,
+  quoteDecimals: number,
+) {
+  const now = Math.floor(Date.now() / 1_000)
+  const markets = planMarkets(posts, marketCounter, quoteDecimals, now)
   const manifest: Manifest = {
     version: 1,
     cluster: 'devnet',
@@ -416,6 +462,35 @@ async function createManifest(
   return manifest
 }
 
+async function extendManifest(manifest: Manifest, marketCounter: string) {
+  if (manifest.markets.length > posts.length)
+    throw new Error('Persisted bootstrap manifest has more markets than the reviewed feed plan.')
+  for (const [index, market] of manifest.markets.entries()) {
+    if (market.postId !== posts[index]?.postId)
+      throw new Error(`Persisted market ${index} does not match the reviewed feed order.`)
+  }
+  if (manifest.markets.length === posts.length) return manifest
+  if (mode !== 'run')
+    throw new Error(
+      'Prediction coverage is incomplete. Run mode is required to append reviewed feed markets.',
+    )
+  const nextId = BigInt(marketCounter)
+  const lastId = manifest.markets.at(-1)?.marketId
+  if (lastId !== undefined && nextId !== BigInt(lastId) + 1n)
+    throw new Error('The live market counter cannot safely extend the persisted manifest.')
+  const missing = posts.slice(manifest.markets.length)
+  const appended = planMarkets(
+    missing,
+    nextId.toString(),
+    manifest.quoteDecimals,
+    Math.floor(Date.now() / 1_000),
+    manifest.markets.length,
+  )
+  const extended = { ...manifest, markets: [...manifest.markets, ...appended] }
+  await save('manifest.json', extended)
+  return extended
+}
+
 async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
   const positions = []
   const markets = []
@@ -430,7 +505,9 @@ async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
     )
     if (vault.amount !== BigInt(market.totalYes) + BigInt(market.totalNo))
       throw new Error(`${planned.postId}: vault balance does not match market totals.`)
-    for (const [walletIndex, wallet] of wallets.entries()) {
+    for (const { walletIndex, side, amount: plannedAmount } of liquidityPlan(marketIndex)) {
+      const wallet = wallets[walletIndex]
+      if (!wallet) throw new Error(`${planned.postId}: demo wallet ${walletIndex + 1} is missing.`)
       const demoIdentity = `demo-liquidity:${wallet.publicKey.toBase58()}`
       const position = await client.readPosition({
         market: planned.address,
@@ -440,9 +517,8 @@ async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
       if (
         !position ||
         position.owner !== wallet.publicKey.toBase58() ||
-        position.side !== sides[walletIndex] ||
-        position.stake !==
-          String(BigInt(stakePlan[marketIndex][walletIndex]) * 10n ** BigInt(manifest.quoteDecimals))
+        position.side !== side ||
+        position.stake !== String(BigInt(plannedAmount) * 10n ** BigInt(manifest.quoteDecimals))
       )
         throw new Error(`${planned.postId}: demo position ${walletIndex + 1} is missing or invalid.`)
       positions.push({
@@ -558,6 +634,7 @@ async function main() {
     manifest.gatekeeper !== config.gatekeeper
   )
     throw new Error('Persisted bootstrap manifest does not match the live config.')
+  manifest = await extendManifest(manifest, config.marketCounter)
 
   if (mode === 'run') {
     for (const planned of manifest.markets) {
@@ -578,7 +655,9 @@ async function main() {
       }
     }
     for (const [marketIndex, planned] of manifest.markets.entries()) {
-      for (const [walletIndex, wallet] of wallets.entries()) {
+      for (const { walletIndex, side, amount: plannedAmount } of liquidityPlan(marketIndex)) {
+        const wallet = wallets[walletIndex]
+        if (!wallet) throw new Error(`${planned.postId}: demo wallet ${walletIndex + 1} is missing.`)
         const demoIdentity = `demo-liquidity:${wallet.publicKey.toBase58()}`
         const identity = predictionIdentityHash(demoIdentity)
         const existing = await client.readPosition({
@@ -589,7 +668,7 @@ async function main() {
         if (existing) continue
         const ata = getAssociatedTokenAddressSync(mint, wallet.publicKey)
         const balance = await getAccount(connection, ata, 'finalized', TOKEN_PROGRAM_ID)
-        const amount = BigInt(stakePlan[marketIndex][walletIndex]) * 10n ** BigInt(decimals)
+        const amount = BigInt(plannedAmount) * 10n ** BigInt(decimals)
         if (balance.amount < amount)
           throw new Error(`${wallet.publicKey.toBase58()} lacks Test SKR for demo escrow.`)
         const envelope = await client.buildPlacePrediction({
@@ -597,7 +676,7 @@ async function main() {
           gatekeeperSigner: gatekeeper,
           market: planned.address,
           identityHash: identity,
-          side: sides[walletIndex],
+          side,
           amount: amount.toString(),
           predictorToken: ata.toBase58(),
         })

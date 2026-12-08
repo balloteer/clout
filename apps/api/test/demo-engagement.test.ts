@@ -5,6 +5,7 @@ import { demoPosts } from '../src/fixtures.js'
 import { MemoryRepository } from '../src/memory.js'
 import { curatedContent, retiredCuratedContent } from '../../../packages/shared/src/curated-content.js'
 import { demoCommentPreviews, demoEngagement } from '../../../packages/shared/src/demo-engagement.js'
+import { predictionFeedPostIds } from '../../../packages/predictions/scripts/bootstrap-plan.js'
 
 const listen = async () => {
   const repository = new MemoryRepository()
@@ -45,6 +46,12 @@ test('demo engagement is deterministic, source-scaled and gives every active vid
     assert.equal(new Set(previews.map((comment) => comment.name)).size, 5)
     assert.equal(new Set(previews.map((comment) => comment.text)).size, 5)
   }
+})
+
+test('every active demo feed post has a reviewed prediction market plan', () => {
+  const activePostIds = demoPosts.filter((post) => !post.feedHidden).map((post) => post.id)
+  assert.equal(activePostIds.length, 59)
+  assert.deepEqual(new Set(predictionFeedPostIds), new Set(activePostIds))
 })
 
 test('presentation activity is returned by the API without entering the verified action ledger', async () => {

@@ -11,14 +11,14 @@ import {
 import {
   judgeDemoCaller,
   calibratePredictionTarget,
-  predictionDemoPostIds,
+  predictionFeedPostIds,
   predictionIdentityHash,
   sourcePostPublisher,
   sourcePublisherWalletIdentity,
 } from '../../../packages/predictions/scripts/bootstrap-plan.js'
 import type { Post, PredictionMarket, PredictionPosition, Repository } from './domain.js'
 
-const POST_IDS = predictionDemoPostIds
+const POST_IDS = predictionFeedPostIds
 const HASH = /^[0-9a-f]{64}$/
 const UINT = /^(0|[1-9]\d*)$/
 const ROOT_KEYS = [
@@ -392,10 +392,9 @@ export function parsePredictionProjection(value: unknown): PredictionProjection 
   const programId = address(root.programId, 'programId')
   const skrMint = address(root.skrMint, 'skrMint')
   const generatedAt = iso(root.generatedAt, 'generatedAt')
-  if (!Array.isArray(root.markets) || root.markets.length !== POST_IDS.length)
-    throw new Error('Projection must contain the three reviewed markets.')
-  if (!Array.isArray(root.positions) || root.positions.length !== 12)
-    throw new Error('Projection must contain twelve demo positions.')
+  if (!Array.isArray(root.markets) || root.markets.length < 3 || root.markets.length > POST_IDS.length)
+    throw new Error('Projection must contain a reviewed prefix of active feed markets.')
+  if (!Array.isArray(root.positions)) throw new Error('Projection positions must be an array.')
   const markets = root.markets.map(parseMarket)
   const positions = root.positions.map(parsePosition)
   const marketIds = new Set(markets.map(({ id }) => id))
@@ -404,7 +403,8 @@ export function parsePredictionProjection(value: unknown): PredictionProjection 
     if (market.onchainAddress !== deriveMarket(market.onchainMarketId, programId).toBase58())
       throw new Error(`${market.id} is not the canonical market PDA.`)
     const itsPositions = positions.filter((position) => position.marketId === market.id)
-    if (itsPositions.length !== 4) throw new Error(`${market.id} must contain four demo positions.`)
+    if (itsPositions.length !== market.participantCount)
+      throw new Error(`${market.id} projected positions do not match its participant count.`)
   }
   for (const position of positions) {
     if (!marketIds.has(position.marketId)) throw new Error(`${position.marketId} is missing.`)
@@ -536,8 +536,7 @@ export async function verifyPredictionProjectionOnchain(
 async function verifySourcePosts(projection: PredictionProjection, repository: ProjectionRepository) {
   for (const market of projection.markets) {
     const post = (await repository.getPost(market.postId)) as Post | null
-    if (!post || post.demo !== true || post.creatorWallet !== sourcePostPublisher.wallet)
-      throw new Error(`${market.postId} is not the reviewed demo source post.`)
+    if (!post || post.demo !== true) throw new Error(`${market.postId} is not the reviewed demo source post.`)
   }
 }
 

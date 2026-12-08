@@ -4,6 +4,7 @@ import {
   bootstrapTimeline,
   calibratePredictionTarget,
   judgeDemoCaller,
+  predictionFeedPostIds,
   predictionIdentityHash,
   predictionQuestion,
   shouldInitializeMissingConfig,
@@ -44,7 +45,20 @@ test('bootstrap keeps every prediction type open throughout judging', () => {
   assert.equal(bootstrapTimeline(now, 1).close, now + 30 * 24 * 60 * 60)
   assert.equal(bootstrapTimeline(now, 2).close, now + 30 * 24 * 60 * 60)
   assert.equal(bootstrapTimeline(now, 2).observationSeconds, 20 * 60)
-  assert.throws(() => bootstrapTimeline(now, 3), /Invalid/)
+  assert.equal(bootstrapTimeline(now, 3).observationSeconds, 2 * 60 * 60)
+  assert.equal(bootstrapTimeline(now, 4).observationSeconds, 2 * 24 * 60 * 60)
+  assert.throws(() => bootstrapTimeline(now, -1), /Invalid/)
+})
+
+test('prediction coverage includes every active feed post exactly once', () => {
+  assert.equal(predictionFeedPostIds.length, 59)
+  assert.equal(new Set(predictionFeedPostIds).size, predictionFeedPostIds.length)
+  assert.deepEqual(predictionFeedPostIds.slice(0, 3), [
+    'youtube-_72h8SbCgqE',
+    'youtube-UW2tv5OOpgI',
+    'youtube-HKdAMTdCcwA',
+  ])
+  assert.equal(predictionFeedPostIds.at(-1), 'sample-050')
 })
 
 test('target calibration is deterministic, bounded and centered in its uncertainty band', () => {

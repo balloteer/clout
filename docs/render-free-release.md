@@ -47,7 +47,7 @@ Expected results:
 - `/v1/config` reports connected mode, devnet, trading, faucet, and uploads enabled.
 - `/v1/config` reports predictions enabled with the devnet prediction program ID.
 - `/v1/feed` returns the Supabase-backed catalog.
-- The three curated posts expose their prediction summary in `/v1/feed`; each prediction detail route returns a frozen question, pool, crowd split, phase, and evidence link when resolved.
+- All 59 active posts expose their prediction summary in `/v1/feed`; each prediction detail route returns a frozen question, pool, crowd split, phase, and evidence link when resolved.
 
 ## 3. Point scheduled recovery at Render
 

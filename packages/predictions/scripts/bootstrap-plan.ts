@@ -32,6 +32,28 @@ export const predictionDemoPostIds = [
   'youtube-HKdAMTdCcwA',
 ] as const
 
+const additionalCuratedPredictionPostIds = [
+  'youtube-8nlWfe0Ja7k',
+  'x-1991160618393506023',
+  'x-2092953519162794455',
+  'x-2094722038090871169',
+  'x-2005940485718958128',
+  'x-2107505136323219524',
+] as const
+
+const bundledPredictionPostIds = [
+  'big-buck-bunny',
+  'sintel',
+  ...Array.from({ length: 48 }, (_, index) => `sample-${String(index + 3).padStart(3, '0')}`),
+] as const
+
+/** Exact active feed coverage. The first three entries preserve the deployed submission markets. */
+export const predictionFeedPostIds = [
+  ...predictionDemoPostIds,
+  ...additionalCuratedPredictionPostIds,
+  ...bundledPredictionPostIds,
+] as const
+
 const CALIBRATION_DOMAIN = 'clout:target-calibration:v1\0'
 
 function finiteInteger(value: number, name: string, minimum = 0) {
@@ -173,13 +195,16 @@ export function predictionIdentityHash(identity: string) {
 }
 
 export function bootstrapTimeline(now: number, index: number) {
-  if (!Number.isSafeInteger(now) || now < 0 || ![0, 1, 2].includes(index))
+  if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(index) || index < 0)
     throw new Error('Invalid bootstrap timeline input.')
-  return index === 0
+  const kind = index % 4
+  return kind === 0
     ? { close: now + 30 * 24 * 60 * 60, observationSeconds: 2 * 24 * 60 * 60, grace: 900, challenge: 900 }
-    : index === 1
+    : kind === 1
       ? { close: now + 30 * 24 * 60 * 60, observationSeconds: 4 * 60 * 60, grace: 300, challenge: 300 }
-      : { close: now + 30 * 24 * 60 * 60, observationSeconds: 20 * 60, grace: 60, challenge: 60 }
+      : kind === 2
+        ? { close: now + 30 * 24 * 60 * 60, observationSeconds: 20 * 60, grace: 60, challenge: 60 }
+        : { close: now + 30 * 24 * 60 * 60, observationSeconds: 2 * 60 * 60, grace: 300, challenge: 300 }
 }
 
 export function shouldInitializeMissingConfig(mode: string, error: unknown) {

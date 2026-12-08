@@ -24,11 +24,13 @@ Demo posts receive deterministic presentation engagement derived from the post I
 
 These presentation values are not upstream-platform metrics, do not create social-action ledger rows, and never enter prediction resolution. Prediction evidence counts only eligible, verified, first-party Clout actions during the frozen observation window. The API tests this separation directly.
 
-The standard investment registry still has 80 finalized devnet DBC markets across active and archived content. In the active feed, the 50 licensed samples and five X posts have standard investment markets. Three featured YouTube posts have separate devnet prediction markets:
+The standard investment registry still has 80 finalized devnet DBC markets across active and archived content. In the active feed, the 50 licensed samples and five X posts have standard investment markets. All 59 active posts have separate devnet prediction markets. The first three preserved questions are:
 
 - Red Bull: **Will this video hit 48 Momentum?**
 - Zach King: **Will 9 verified Seekers like this?**
 - Dude Perfect: **Will 4 verified Seekers join the conversation?**
+
+The other markets rotate through calibrated Momentum, verified-like, verified-comment and qualified-backer outcomes.
 
 ## Delivery and rights
 

@@ -282,9 +282,12 @@ function PostPage({
   obscured: boolean
 }) {
   const [paused, setPaused] = useState(false)
+  const [speeding, setSpeeding] = useState(false)
   const [status, setStatus] = useState<PlaybackStatus>('loading')
   const [retry, setRetry] = useState(0)
   const playRequest = useRef<(() => void) | null>(null)
+  const longPressed = useRef(false)
+  const fastPlayback = speeding && active && !obscured
   return (
     <View
       testID={`video-page-${post.id}`}
@@ -304,6 +307,7 @@ function PostPage({
           source={post.video}
           muted={active ? muted : true}
           paused={!active || paused || obscured}
+          playbackRate={fastPlayback ? 2 : 1}
           fit={post.videoFit}
           onStatus={active ? setStatus : ignorePlaybackStatus}
           playRequestRef={playRequest}
@@ -321,7 +325,22 @@ function PostPage({
                 ? 'Play video'
                 : 'Pause video'
         }
+        accessibilityHint="Tap to pause or play. Press and hold for 2x speed."
+        delayLongPress={280}
+        onPressIn={() => {
+          longPressed.current = false
+        }}
+        onLongPress={() => {
+          if (!active || obscured || paused || status !== 'readyToPlay') return
+          longPressed.current = true
+          setSpeeding(true)
+        }}
+        onPressOut={() => setSpeeding(false)}
         onPress={() => {
+          if (longPressed.current) {
+            longPressed.current = false
+            return
+          }
           if (status === 'autoplayBlocked') {
             playRequest.current?.()
           } else if (status === 'error') {
@@ -332,6 +351,12 @@ function PostPage({
         }}
         style={StyleSheet.absoluteFill}
       />
+      {fastPlayback && (
+        <View pointerEvents="none" style={s.speedBadge}>
+          <Icon name="play-forward" size={15} color={c.ink} />
+          <Txt style={s.speedBadgeText}>2× speed</Txt>
+        </View>
+      )}
       <LinearGradient
         colors={[
           'rgba(21,18,28,.86)',
@@ -585,6 +610,20 @@ const s = StyleSheet.create({
     backgroundColor: '#000',
   },
   refreshingText: { color: c.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.2 },
+  speedBadge: {
+    position: 'absolute',
+    top: 78,
+    alignSelf: 'center',
+    zIndex: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: c.lime,
+  },
+  speedBadgeText: { color: c.ink, fontSize: 12, fontWeight: '900' },
   stage: { backgroundColor: c.surface, borderRadius: 22, overflow: 'hidden' },
   tabs: {
     position: 'absolute',
