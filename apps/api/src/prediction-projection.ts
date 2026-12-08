@@ -513,7 +513,7 @@ export async function verifyPredictionProjectionOnchain(
     assertMarketOnchain(market, chainMarket)
     const expectedPositions = projection.positions.filter((position) => position.marketId === market.id)
     const actualPositions = await client.listPositionsByMarket(market.onchainAddress, 'finalized')
-    if (actualPositions.length !== expectedPositions.length)
+    if (actualPositions.length !== market.participantCount)
       throw new Error(`${market.id} has an unexpected onchain position count.`)
     for (const position of expectedPositions) {
       const chain = await client.readPosition({

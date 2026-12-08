@@ -201,7 +201,7 @@ function fixture() {
     readPosition: async ({ market, identityHash }: { market: string; identityHash: string }) =>
       chainPositions.get(market)!.find((position) => position.identityHash === identityHash) ?? null,
   }
-  return { projection, client }
+  return { projection, client, chainMarkets, chainPositions }
 }
 
 class Repository {
@@ -256,6 +256,43 @@ test('projection preserves real callers beyond the exact demo-liquidity position
   })
   assert.equal(parsed.markets[0].participantCount, 5)
   assert.equal(parsed.positions.filter((position) => position.marketId === parsed.markets[0].id).length, 4)
+})
+
+test('onchain verification accepts real callers without projecting them as demo liquidity', async () => {
+  const { projection, client, chainMarkets, chainPositions } = fixture()
+  const first = projection.markets[0]
+  const realIdentity = predictionIdentityHash('real-seeker-identity')
+  const realWallet = Keypair.generate().publicKey.toBase58()
+  chainMarkets.set(first.onchainAddress, {
+    ...chainMarkets.get(first.onchainAddress)!,
+    totalYes: '48000000',
+    participantsYes: 3,
+  })
+  chainPositions.get(first.onchainAddress)!.push({
+    address: derivePosition(first.onchainAddress, realIdentity).toBase58(),
+    market: first.onchainAddress,
+    owner: realWallet,
+    identityHash: realIdentity,
+    side: 'yes',
+    stake: '5000000',
+    claimed: false,
+    entryYesBps: 4_479,
+    bump: 1,
+  })
+  const withCaller = parsePredictionProjection({
+    ...projection,
+    markets: projection.markets.map((market, index) =>
+      index
+        ? market
+        : {
+            ...market,
+            yesStake: '48000000',
+            participantCount: 5,
+            yesParticipants: 3,
+          },
+    ),
+  })
+  await verifyPredictionProjectionOnchain(withCaller, client)
 })
 
 test('projection rejects creator substitution and onchain position drift', async () => {
