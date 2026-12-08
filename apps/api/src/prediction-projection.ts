@@ -403,8 +403,11 @@ export function parsePredictionProjection(value: unknown): PredictionProjection 
     if (market.onchainAddress !== deriveMarket(market.onchainMarketId, programId).toBase58())
       throw new Error(`${market.id} is not the canonical market PDA.`)
     const itsPositions = positions.filter((position) => position.marketId === market.id)
-    if (itsPositions.length !== market.participantCount)
-      throw new Error(`${market.id} projected positions do not match its participant count.`)
+    const expectedDemoPositions = market.minParticipantsPerSide * 2
+    if (itsPositions.length !== expectedDemoPositions)
+      throw new Error(`${market.id} does not contain its exact demo-liquidity positions.`)
+    if (market.participantCount < expectedDemoPositions)
+      throw new Error(`${market.id} participant count is below its projected demo liquidity.`)
   }
   for (const position of positions) {
     if (!marketIds.has(position.marketId)) throw new Error(`${position.marketId} is missing.`)

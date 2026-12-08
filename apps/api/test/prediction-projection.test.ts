@@ -240,6 +240,24 @@ test('projection is validated against every finalized market and position before
   assert.equal(repository.positions.size, 12)
 })
 
+test('projection preserves real callers beyond the exact demo-liquidity positions', () => {
+  const { projection } = fixture()
+  const parsed = parsePredictionProjection({
+    ...projection,
+    markets: projection.markets.map((market, index) =>
+      index
+        ? market
+        : {
+            ...market,
+            participantCount: market.participantCount + 1,
+            yesParticipants: market.yesParticipants + 1,
+          },
+    ),
+  })
+  assert.equal(parsed.markets[0].participantCount, 5)
+  assert.equal(parsed.positions.filter((position) => position.marketId === parsed.markets[0].id).length, 4)
+})
+
 test('projection rejects creator substitution and onchain position drift', async () => {
   const { projection, client } = fixture()
   assert.throws(
