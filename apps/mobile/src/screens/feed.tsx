@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
-  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +18,7 @@ import { colors as c } from '../lib/theme'
 import { Avatar, Icon, Txt, type IconName } from '../components/ui'
 import { FeedVideo, type PlaybackStatus } from '../components/feed-video'
 import { PostPager, type PostPagerHandle } from '../components/post-pager'
+import { feedHoldRegion } from '../lib/feed-gestures'
 import {
   compactRemaining,
   formatPercentBps,
@@ -283,6 +283,7 @@ function PostPage({
 }) {
   const [paused, setPaused] = useState(false)
   const [speeding, setSpeeding] = useState(false)
+  const [showingDetails, setShowingDetails] = useState(false)
   const [status, setStatus] = useState<PlaybackStatus>('loading')
   const [retry, setRetry] = useState(0)
   const playRequest = useRef<(() => void) | null>(null)
@@ -318,24 +319,29 @@ function PostPage({
         accessibilityRole="button"
         accessibilityLabel={
           status === 'error'
-            ? 'Retry video'
+            ? `Retry video. ${post.creator}. ${post.caption}`
             : status === 'autoplayBlocked'
-              ? 'Play video with sound'
+              ? `Play video with sound. ${post.creator}. ${post.caption}`
               : paused
-                ? 'Play video'
-                : 'Pause video'
+                ? `Play video. ${post.creator}. ${post.caption}`
+                : `Pause video. ${post.creator}. ${post.caption}`
         }
-        accessibilityHint="Tap to pause or play. Press and hold for 2x speed."
+        accessibilityHint="Tap to pause or play. Hold either side for 2x speed. Hold the center for post details."
         delayLongPress={280}
         onPressIn={() => {
           longPressed.current = false
         }}
-        onLongPress={() => {
+        onLongPress={({ nativeEvent }) => {
           if (!active || obscured || paused || status !== 'readyToPlay') return
           longPressed.current = true
-          setSpeeding(true)
+          const region = feedHoldRegion(nativeEvent.locationX, width)
+          if (region === 'details') setShowingDetails(true)
+          else setSpeeding(true)
         }}
-        onPressOut={() => setSpeeding(false)}
+        onPressOut={() => {
+          setSpeeding(false)
+          setShowingDetails(false)
+        }}
         onPress={() => {
           if (longPressed.current) {
             longPressed.current = false
@@ -358,16 +364,31 @@ function PostPage({
         </View>
       )}
       <LinearGradient
-        colors={[
-          'rgba(21,18,28,.86)',
-          'transparent',
-          'rgba(21,18,28,.18)',
-          'rgba(21,18,28,.78)',
-          'rgba(21,18,28,.98)',
-        ]}
-        locations={[0, 0.25, 0.44, 0.72, 1]}
+        colors={['rgba(21,18,28,.62)', 'transparent', 'transparent', 'rgba(21,18,28,.66)']}
+        locations={[0, 0.18, 0.76, 1]}
         style={[StyleSheet.absoluteFill, { pointerEvents: 'none' }]}
       />
+      {showingDetails && active && !obscured && (
+        <View pointerEvents="none" style={s.detailsCard}>
+          <View style={s.detailsCreator}>
+            <Avatar letter={post.avatar} color={post.color} size={34} />
+            <View style={{ flex: 1 }}>
+              <Txt numberOfLines={1} style={s.detailsCreatorName}>
+                {post.creator}
+              </Txt>
+              {post.source && (
+                <Txt numberOfLines={1} style={s.detailsSource}>
+                  @{post.source.handle} · {sourcePlatform(post.source.url)}
+                </Txt>
+              )}
+            </View>
+          </View>
+          <Txt numberOfLines={6} style={s.detailsCaption}>
+            {post.caption}
+          </Txt>
+          <Txt style={s.detailsHint}>Release to close</Txt>
+        </View>
+      )}
       {active && (paused || status === 'loading' || status === 'error' || status === 'autoplayBlocked') && (
         <View pointerEvents="none" style={s.play}>
           <View style={s.playCircle}>
@@ -419,7 +440,7 @@ function PostOverlay({
             testID="invest-post"
             accessibilityRole="button"
             accessibilityLabel="Back this post"
-            accessibilityHint="Open this post's mock SKR market"
+            accessibilityHint="Open this post's SKR market"
             onPress={() => onBack(post)}
             style={({ pressed }) => [s.invest, pressed && { opacity: 0.8 }]}
           >
@@ -471,48 +492,6 @@ function PostOverlay({
       </View>
       <View pointerEvents="box-none" style={[s.caption, { bottom: bottom + 14 }]}>
         {prediction && <CallChip prediction={prediction} onPress={() => onCall(prediction)} />}
-        <View pointerEvents="none" style={s.creator}>
-          <Avatar letter={post.avatar} color={post.color} size={30} />
-          <Txt testID="post-creator" numberOfLines={1} style={s.creatorName}>
-            {post.creator}
-          </Txt>
-        </View>
-        <Txt
-          pointerEvents="none"
-          numberOfLines={2}
-          style={[s.captionText, compact && { fontSize: 14, lineHeight: 20 }]}
-        >
-          {post.caption}
-        </Txt>
-        {post.source ? (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={`View original post by @${post.source.handle}`}
-            onPress={() =>
-              void Linking.openURL(post.source!.url).catch(() => notify('Could not open the original post.'))
-            }
-            style={[s.track, { minHeight: 48 }]}
-          >
-            <Icon name="open-outline" size={14} />
-            <Txt numberOfLines={1} style={{ fontSize: 11, flex: 1 }}>
-              @{post.source.handle} · {sourcePlatform(post.source.url)} ·{' '}
-              {new Date(post.source.publishedAt).toLocaleDateString('en-US', {
-                month: 'short',
-                year: 'numeric',
-              })}
-            </Txt>
-          </Pressable>
-        ) : (
-          <View pointerEvents="none" style={s.track}>
-            <Icon name="musical-notes" size={13} />
-            <Txt numberOfLines={1} style={{ fontSize: 11, flex: 1 }}>
-              {post.sample ? 'Licensed sample audio' : 'Original audio'}
-            </Txt>
-          </View>
-        )}
-        <Txt pointerEvents="none" style={{ fontSize: 10, lineHeight: 14, color: c.muted }}>
-          Early alpha · Devnet · Mock SKR
-        </Txt>
       </View>
     </View>
   )
@@ -624,6 +603,24 @@ const s = StyleSheet.create({
     backgroundColor: c.lime,
   },
   speedBadgeText: { color: c.ink, fontSize: 12, fontWeight: '900' },
+  detailsCard: {
+    position: 'absolute',
+    left: '9%',
+    right: '9%',
+    top: '34%',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 18,
+    gap: 10,
+    backgroundColor: 'rgba(21,18,28,.86)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,.14)',
+  },
+  detailsCreator: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  detailsCreatorName: { color: c.cream, fontSize: 15, lineHeight: 19, fontWeight: '900' },
+  detailsSource: { color: c.muted, fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  detailsCaption: { color: c.cream, fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  detailsHint: { color: c.lime, fontSize: 10, lineHeight: 14, fontWeight: '800', textAlign: 'center' },
   stage: { backgroundColor: c.surface, borderRadius: 22, overflow: 'hidden' },
   tabs: {
     position: 'absolute',
@@ -692,7 +689,7 @@ const s = StyleSheet.create({
     borderRadius: 5,
     paddingHorizontal: 4,
   },
-  caption: { position: 'absolute', left: 16, right: 78, gap: 7 },
+  caption: { position: 'absolute', left: 16, right: 78 },
   callChip: {
     minHeight: 50,
     maxWidth: '100%',
@@ -708,9 +705,5 @@ const s = StyleSheet.create({
   callChipCopy: { flexShrink: 1, gap: 1 },
   callChipTitle: { color: c.ink, fontSize: 12, lineHeight: 15, fontWeight: '900' },
   callChipMeta: { color: c.ink, fontSize: 9, lineHeight: 12, fontWeight: '800' },
-  creator: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  creatorName: { fontWeight: '700', fontSize: 14, flex: 1 },
-  captionText: { fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  track: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   noFollowing: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 18, padding: 30 },
 })
