@@ -17,18 +17,10 @@ import {
   signerWallet,
   u64,
 } from './codec.js'
-import type {
-  CreatePredictionMarketArgs,
-  PredictionInstructionBundle,
-  PredictionSide,
-} from './types.js'
+import type { CreatePredictionMarketArgs, PredictionInstructionBundle, PredictionSide } from './types.js'
 
-export const CLOUT_PREDICTIONS_PROGRAM_ID = new PublicKey(
-  'A46ZgT3DkV4i7JR3qYA4V53eh8yRAoG6yqDzFLhc4hdV',
-)
-const BPF_LOADER_UPGRADEABLE_PROGRAM_ID = new PublicKey(
-  'BPFLoaderUpgradeab1e11111111111111111111111',
-)
+export const CLOUT_PREDICTIONS_PROGRAM_ID = new PublicKey('A46ZgT3DkV4i7JR3qYA4V53eh8yRAoG6yqDzFLhc4hdV')
+const BPF_LOADER_UPGRADEABLE_PROGRAM_ID = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111')
 
 export const INSTRUCTION_DISCRIMINATORS = {
   initializeConfig: Buffer.from([208, 127, 21, 1, 194, 190, 196, 70]),
@@ -53,7 +45,10 @@ export function deriveMarket(
   programId: string | PublicKey = CLOUT_PREDICTIONS_PROGRAM_ID,
 ): PublicKey {
   const id = publicKey(programId)
-  return PublicKey.findProgramAddressSync([Buffer.from('market'), deriveConfig(id).toBuffer(), encodeU64(marketId)], id)[0]
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from('market'), deriveConfig(id).toBuffer(), encodeU64(marketId)],
+    id,
+  )[0]
 }
 
 export function derivePosition(
@@ -87,10 +82,11 @@ export function deriveVaultAuthority(
   )[0]
 }
 
-export function deriveProgramData(
-  programId: string | PublicKey = CLOUT_PREDICTIONS_PROGRAM_ID,
-): PublicKey {
-  return PublicKey.findProgramAddressSync([publicKey(programId).toBuffer()], BPF_LOADER_UPGRADEABLE_PROGRAM_ID)[0]
+export function deriveProgramData(programId: string | PublicKey = CLOUT_PREDICTIONS_PROGRAM_ID): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [publicKey(programId).toBuffer()],
+    BPF_LOADER_UPGRADEABLE_PROGRAM_ID,
+  )[0]
 }
 
 export function initializeConfigInstruction(input: {
@@ -150,7 +146,7 @@ export function createMarketInstruction(input: {
     throw new Error('Target and stake bounds are invalid.')
   }
   const usesBacking = args.metric === 'momentum' || args.metric === 'qualifiedBackers'
-  if (usesBacking !== (backingThreshold > 0n)) throw new Error('Backing threshold does not match metric.')
+  if (usesBacking !== backingThreshold > 0n) throw new Error('Backing threshold does not match metric.')
   return {
     programId,
     config,
@@ -227,7 +223,7 @@ export function placePredictionInstruction(input: {
       keys: [
         { pubkey: predictor, isSigner: true, isWritable: true },
         { pubkey: deriveConfig(programId), isSigner: false, isWritable: false },
-        { pubkey: publicKey(input.gatekeeper), isSigner: true, isWritable: false },
+        { pubkey: publicKey(input.gatekeeper), isSigner: true, isWritable: true },
         { pubkey: market, isSigner: false, isWritable: true },
         { pubkey: position, isSigner: false, isWritable: true },
         { pubkey: predictorToken, isSigner: false, isWritable: true },

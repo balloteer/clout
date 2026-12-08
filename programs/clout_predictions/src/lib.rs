@@ -460,7 +460,7 @@ pub struct InitializeConfig<'info> {
     #[account(
         init,
         payer = admin,
-        space = Config::DISCRIMINATOR.len() + Config::INIT_SPACE,
+        space = Config::DISCRIMINATOR.len().saturating_add(Config::INIT_SPACE),
         seeds = [CONFIG_SEED],
         bump
     )]
@@ -497,7 +497,7 @@ pub struct CreateMarket<'info> {
     #[account(
         init,
         payer = admin,
-        space = Market::DISCRIMINATOR.len() + Market::INIT_SPACE,
+        space = Market::DISCRIMINATOR.len().saturating_add(Market::INIT_SPACE),
         seeds = [MARKET_SEED, config.key().as_ref(), &market_id.to_le_bytes()],
         bump
     )]
@@ -537,6 +537,7 @@ pub struct PlacePrediction<'info> {
         has_one = token_program @ PredictionError::InvalidTokenProgram
     )]
     pub config: Account<'info, Config>,
+    #[account(mut)]
     pub gatekeeper: Signer<'info>,
     #[account(
         mut,
@@ -547,8 +548,8 @@ pub struct PlacePrediction<'info> {
     pub market: Account<'info, Market>,
     #[account(
         init,
-        payer = predictor,
-        space = Position::DISCRIMINATOR.len() + Position::INIT_SPACE,
+        payer = gatekeeper,
+        space = Position::DISCRIMINATOR.len().saturating_add(Position::INIT_SPACE),
         seeds = [POSITION_SEED, market.key().as_ref(), identity_hash.as_ref()],
         bump
     )]

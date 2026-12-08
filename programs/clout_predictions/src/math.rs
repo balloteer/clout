@@ -63,6 +63,7 @@ pub(crate) fn parimutuel_payout(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

@@ -18,6 +18,14 @@ import {
   type PredictionSide,
   type PredictionTransactionEnvelope,
 } from '../src/index.js'
+import {
+  bootstrapTimeline,
+  judgeDemoCaller,
+  predictionIdentityHash,
+  shouldInitializeMissingConfig,
+  sourcePostPublisher,
+  sourcePublisherWalletIdentity,
+} from './bootstrap-plan.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const directory = resolve(root, '.tooling/devnet/predictions')
@@ -57,7 +65,10 @@ const DEVNET_GENESIS_HASH = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
 const rpcUrl = requiredEnv('SOLANA_DEVNET_RPC_URL')
 const mint = new PublicKey(requiredEnv('SKR_DEVNET_MINT'))
 const programId = new PublicKey(process.env.PREDICTION_PROGRAM_ID ?? CLOUT_PREDICTIONS_PROGRAM_ID)
-const connection = new Connection(rpcUrl, { commitment: 'confirmed', confirmTransactionInitialTimeout: 60_000 })
+const connection = new Connection(rpcUrl, {
+  commitment: 'confirmed',
+  confirmTransactionInitialTimeout: 60_000,
+})
 const client = new PredictionClient({
   cluster: 'devnet',
   rpcUrl,
@@ -65,10 +76,6 @@ const client = new PredictionClient({
   programId: programId.toBase58(),
   rpcTimeoutMs: 15_000,
 })
-const designatedDemoCreator = {
-  wallet: 'FHGzadVcFqEhFTL3tFNM6BYTQaFS49bPXim',
-  sgtMint: '2PcHkY7ccsfLGbx6pRADdThFB9NN2qvWo7EKDqEiXV6y',
-}
 
 type PlanMarket = {
   postId: string
@@ -78,7 +85,7 @@ type PlanMarket = {
   backingThreshold: string
   marketId: string
   address: string
-  creatorSgtMint: string
+  creatorSgtMint: string | null
   args: CreatePredictionMarketArgs
 }
 type Manifest = {
@@ -115,10 +122,6 @@ function signer(name: string) {
 
 function sha256(value: string) {
   return createHash('sha256').update(value).digest('hex')
-}
-
-function identityHash(identity: string) {
-  return createHash('sha256').update('clout:sgt-identity:v1\0').update(identity).digest('hex')
 }
 
 function secondsIso(value: string | number) {
@@ -165,11 +168,7 @@ async function demoWallets() {
   )
 }
 
-async function submitPersisted(
-  name: string,
-  envelope: PredictionTransactionEnvelope,
-  signers: Keypair[],
-) {
+async function submitPersisted(name: string, envelope: PredictionTransactionEnvelope, signers: Keypair[]) {
   let journal = await load<Journal>(`${name}.json`)
   if (!journal) {
     const transaction = Transaction.from(Buffer.from(envelope.transactionBase64, 'base64'))
@@ -177,7 +176,11 @@ async function submitPersisted(
       throw new Error(`${name}: builder envelope message mismatch.`)
     transaction.partialSign(...signers)
     for (const expected of signers) {
-      if (!transaction.signatures.some(({ publicKey, signature }) => publicKey.equals(expected.publicKey) && signature))
+      if (
+        !transaction.signatures.some(
+          ({ publicKey, signature }) => publicKey.equals(expected.publicKey) && signature,
+        )
+      )
         throw new Error(`${name}: missing expected signature ${expected.publicKey.toBase58()}.`)
     }
     if (!transaction.verifySignatures()) throw new Error(`${name}: transaction is not fully signed.`)
@@ -204,7 +207,9 @@ async function submitPersisted(
   if (status?.err) throw new Error(`${name}: persisted transaction failed and requires review.`)
   if (status?.confirmationStatus !== 'finalized') {
     if (!status && (await connection.getBlockHeight('finalized')) > journal.envelope.lastValidBlockHeight)
-      throw new Error(`${name}: unknown expired transaction; retain its journal and investigate before rebuilding.`)
+      throw new Error(
+        `${name}: unknown expired transaction; retain its journal and investigate before rebuilding.`,
+      )
     const returned = await connection.sendRawTransaction(Buffer.from(journal.signedBase64, 'base64'), {
       skipPreflight: false,
       preflightCommitment: 'confirmed',
@@ -221,7 +226,10 @@ async function submitPersisted(
     )
     if (result.value.err) throw new Error(`${name}: finalized transaction failed.`)
   }
-  const reconciliation = await client.reconcile({ signature: journal.signature, transaction: journal.envelope })
+  const reconciliation = await client.reconcile({
+    signature: journal.signature,
+    transaction: journal.envelope,
+  })
   if (reconciliation.status !== 'confirmed') throw new Error(`${name}: exact transaction did not reconcile.`)
   if (!journal.finalized) {
     journal.finalized = true
@@ -265,14 +273,9 @@ async function createManifest(
   const base = BigInt(marketCounter)
   const markets = posts.map((post, index): PlanMarket => {
     const marketId = (base + BigInt(index)).toString()
-    const creator = designatedDemoCreator
-    const creatorSgtMint = creator.sgtMint
-    const timeline =
-      index === 0
-        ? { close: now + 7 * 24 * 60 * 60, observationSeconds: 2 * 24 * 60 * 60, grace: 900, challenge: 900 }
-        : index === 1
-          ? { close: now + 45 * 60, observationSeconds: 4 * 60 * 60, grace: 300, challenge: 300 }
-          : { close: now + 10 * 60, observationSeconds: 20 * 60, grace: 60, challenge: 60 }
+    const creator = sourcePostPublisher
+    const creatorSgtMint = sourcePublisherWalletIdentity
+    const timeline = bootstrapTimeline(now, index)
     const rules = {
       version: 1,
       metric: post.metric,
@@ -300,7 +303,7 @@ async function createManifest(
       creatorSgtMint,
       args: {
         creatorWallet: creator.wallet,
-        creatorIdentityHash: identityHash(creatorSgtMint),
+        creatorIdentityHash: predictionIdentityHash(creatorSgtMint),
         postHash: sha256(`clout:post:v1\0${post.postId}`),
         rulesHash: sha256(JSON.stringify(rules)),
         metric: post.metric,
@@ -340,21 +343,27 @@ async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
   for (const [marketIndex, planned] of manifest.markets.entries()) {
     const market = await client.readMarket(planned.address, 'finalized')
     assertMarket(market, planned)
-    const vault = await getAccount(connection, deriveVault(planned.address, programId), 'finalized', TOKEN_PROGRAM_ID)
+    const vault = await getAccount(
+      connection,
+      deriveVault(planned.address, programId),
+      'finalized',
+      TOKEN_PROGRAM_ID,
+    )
     if (vault.amount !== BigInt(market.totalYes) + BigInt(market.totalNo))
       throw new Error(`${planned.postId}: vault balance does not match market totals.`)
     for (const [walletIndex, wallet] of wallets.entries()) {
       const demoIdentity = `demo-liquidity:${wallet.publicKey.toBase58()}`
       const position = await client.readPosition({
         market: planned.address,
-        identityHash: identityHash(demoIdentity),
+        identityHash: predictionIdentityHash(demoIdentity),
         commitment: 'finalized',
       })
       if (
         !position ||
         position.owner !== wallet.publicKey.toBase58() ||
         position.side !== sides[walletIndex] ||
-        position.stake !== String(BigInt(stakePlan[marketIndex][walletIndex]) * 10n ** BigInt(manifest.quoteDecimals))
+        position.stake !==
+          String(BigInt(stakePlan[marketIndex][walletIndex]) * 10n ** BigInt(manifest.quoteDecimals))
       )
         throw new Error(`${planned.postId}: demo position ${walletIndex + 1} is missing or invalid.`)
       positions.push({
@@ -379,6 +388,8 @@ async function verifyAndProject(manifest: Manifest, wallets: Keypair[]) {
       creatorWallet: market.creatorWallet,
       creatorSgtMint: planned.creatorSgtMint,
       creatorIdentityHash: market.creatorIdentityHash,
+      demoCaller: judgeDemoCaller,
+      sourcePostPublisher,
       title: planned.title,
       metric: market.metric.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`),
       target: Number(market.target),
@@ -430,11 +441,11 @@ async function main() {
     Promise.resolve(signer('PREDICTION_GATEKEEPER_SECRET_BASE64')),
     demoWallets(),
   ])
-  const quoteDecimals = await client.readSkrMintDecimals('finalized').catch(async (error: unknown) => {
-    if (error instanceof PredictionCodecError && error.code === 'ACCOUNT_NOT_FOUND' && mode === 'run') return null
+  const existingConfig = await client.readConfig('finalized').catch((error: unknown) => {
+    if (shouldInitializeMissingConfig(mode, error)) return null
     throw error
   })
-  if (quoteDecimals === null) {
+  if (!existingConfig) {
     const envelope = await client.buildInitializeConfig({
       adminSigner: admin,
       resolver: resolver.publicKey.toBase58(),
@@ -454,7 +465,8 @@ async function main() {
     throw new Error('Onchain config authorities do not match the supplied operator keys.')
   let manifest = await load<Manifest>('manifest.json')
   if (!manifest) {
-    if (mode !== 'run') throw new Error('No prediction bootstrap manifest. Run mode is required once after deployment.')
+    if (mode !== 'run')
+      throw new Error('No prediction bootstrap manifest. Run mode is required once after deployment.')
     manifest = await createManifest(admin, resolver, gatekeeper, config.marketCounter, decimals)
   }
   if (
@@ -488,13 +500,18 @@ async function main() {
     for (const [marketIndex, planned] of manifest.markets.entries()) {
       for (const [walletIndex, wallet] of wallets.entries()) {
         const demoIdentity = `demo-liquidity:${wallet.publicKey.toBase58()}`
-        const identity = identityHash(demoIdentity)
-        const existing = await client.readPosition({ market: planned.address, identityHash: identity, commitment: 'finalized' })
+        const identity = predictionIdentityHash(demoIdentity)
+        const existing = await client.readPosition({
+          market: planned.address,
+          identityHash: identity,
+          commitment: 'finalized',
+        })
         if (existing) continue
         const ata = getAssociatedTokenAddressSync(mint, wallet.publicKey)
         const balance = await getAccount(connection, ata, 'finalized', TOKEN_PROGRAM_ID)
         const amount = BigInt(stakePlan[marketIndex][walletIndex]) * 10n ** BigInt(decimals)
-        if (balance.amount < amount) throw new Error(`${wallet.publicKey.toBase58()} lacks Test SKR for demo escrow.`)
+        if (balance.amount < amount)
+          throw new Error(`${wallet.publicKey.toBase58()} lacks Test SKR for demo escrow.`)
         const envelope = await client.buildPlacePrediction({
           predictor: wallet.publicKey.toBase58(),
           gatekeeperSigner: gatekeeper,

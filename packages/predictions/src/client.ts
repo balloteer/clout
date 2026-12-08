@@ -106,7 +106,6 @@ export class PredictionClient {
   readonly skrMint: PublicKey
   private readonly priorityFee: number
   private devnetVerification?: Promise<void>
-  private configAccount?: Promise<PredictionConfigAccount>
   private skrMintDecimals?: Promise<number>
 
   constructor(config: PredictionClientConfig) {
@@ -182,34 +181,22 @@ export class PredictionClient {
   }
 
   async readConfig(commitment: Commitment = 'confirmed'): Promise<PredictionConfigAccount> {
-    if (this.configAccount) return this.configAccount
     const address = deriveConfig(this.programId)
-    this.configAccount = (async () => {
-      const result = decodeConfig(address, await this.account(address, commitment))
-      if (
-        result.skrMint !== this.skrMint.toBase58() ||
-        result.tokenProgram !== TOKEN_PROGRAM_ID.toBase58()
-      ) {
-        throw new PredictionCodecError('INVALID_CONFIG', 'Prediction config does not use standard SPL Test SKR.')
-      }
-      return result
-    })().catch((error: unknown) => {
-      this.configAccount = undefined
-      throw error
-    })
-    return this.configAccount
+    const result = decodeConfig(address, await this.account(address, commitment))
+    if (result.skrMint !== this.skrMint.toBase58() || result.tokenProgram !== TOKEN_PROGRAM_ID.toBase58()) {
+      throw new PredictionCodecError(
+        'INVALID_CONFIG',
+        'Prediction config does not use standard SPL Test SKR.',
+      )
+    }
+    return result
   }
 
   async readSkrMintDecimals(commitment: Commitment = 'finalized'): Promise<number> {
     await this.guardDevnet()
     await this.readConfig(commitment)
     if (!this.skrMintDecimals) {
-      this.skrMintDecimals = getMint(
-        this.connection,
-        this.skrMint,
-        commitment,
-        TOKEN_PROGRAM_ID,
-      )
+      this.skrMintDecimals = getMint(this.connection, this.skrMint, commitment, TOKEN_PROGRAM_ID)
         .then((mint) => {
           if (!Number.isInteger(mint.decimals) || mint.decimals < 0 || mint.decimals > 9) {
             throw new PredictionCodecError(
@@ -227,10 +214,7 @@ export class PredictionClient {
     return this.skrMintDecimals
   }
 
-  async readMarket(
-    market: string,
-    commitment: Commitment = 'confirmed',
-  ): Promise<PredictionMarketAccount> {
+  async readMarket(market: string, commitment: Commitment = 'confirmed'): Promise<PredictionMarketAccount> {
     const address = publicKey(market)
     const result = decodeMarket(address, await this.account(address, commitment))
     if (result.version !== 1) {
@@ -339,7 +323,7 @@ export class PredictionClient {
       skrMint: this.skrMint.toBase58(),
       programId: this.programId.toBase58(),
     })
-    return this.envelope(bundle, input.predictor)
+    return this.envelope(bundle, config.gatekeeper, input.predictor)
   }
 
   async buildInitializeConfig(input: {
@@ -363,18 +347,21 @@ export class PredictionClient {
 
   async buildClaim(input: {
     owner: string
+    gatekeeperSigner: Signer
     market: string
     identityHash: Uint8Array | string
     ownerToken?: string
   }): Promise<PredictionTransactionEnvelope> {
-    return this.envelope(
-      claimInstruction({
-        ...input,
-        skrMint: this.skrMint.toBase58(),
-        programId: this.programId.toBase58(),
-      }),
-      input.owner,
-    )
+    const config = await this.readConfig()
+    if (input.gatekeeperSigner.publicKey.toBase58() !== config.gatekeeper) {
+      throw new PredictionCodecError('INVALID_GATEKEEPER', 'Signer does not match the onchain gatekeeper.')
+    }
+    const bundle = claimInstruction({
+      ...input,
+      skrMint: this.skrMint.toBase58(),
+      programId: this.programId.toBase58(),
+    })
+    return this.envelope({ ...bundle, signers: [input.gatekeeperSigner] }, config.gatekeeper, input.owner)
   }
 
   async buildProposeResolution(input: {
@@ -430,9 +417,11 @@ export class PredictionClient {
   async envelope(
     bundle: PredictionInstructionBundle,
     payer: string,
+    owner = payer,
   ): Promise<PredictionTransactionEnvelope> {
     await this.guardDevnet()
-    const owner = signerWallet(payer)
+    const feePayer = signerWallet(payer)
+    const intentOwner = signerWallet(owner)
     const allowed = new Set(
       [this.programId, TOKEN_PROGRAM_ID, SystemProgram.programId, ComputeBudgetProgram.programId].map((key) =>
         key.toBase58(),
@@ -443,7 +432,7 @@ export class PredictionClient {
     }
     const lifetime = await this.connection.getLatestBlockhash('confirmed')
     const transaction = new Transaction()
-    transaction.feePayer = owner
+    transaction.feePayer = feePayer
     transaction.recentBlockhash = lifetime.blockhash
     transaction.lastValidBlockHeight = lifetime.lastValidBlockHeight
     transaction.add(
@@ -478,7 +467,7 @@ export class PredictionClient {
       messageBase64: transaction.serializeMessage().toString('base64'),
       blockhash: lifetime.blockhash,
       lastValidBlockHeight: lifetime.lastValidBlockHeight,
-      owner: owner.toBase58(),
+      owner: intentOwner.toBase58(),
       cluster: 'devnet',
       simulation: {
         unitsConsumed: simulation.value.unitsConsumed ?? null,
@@ -585,7 +574,10 @@ export class PredictionClient {
     }
     const transaction = Transaction.from(Buffer.from(envelope.transactionBase64, 'base64'))
     if (transaction.serializeMessage().toString('base64') !== envelope.messageBase64) {
-      throw new PredictionCodecError('TRANSACTION_MISMATCH', 'Envelope message does not match its transaction.')
+      throw new PredictionCodecError(
+        'TRANSACTION_MISMATCH',
+        'Envelope message does not match its transaction.',
+      )
     }
     if (transaction.recentBlockhash !== envelope.blockhash) {
       throw new PredictionCodecError('TRANSACTION_MISMATCH', 'Envelope blockhash does not match.')

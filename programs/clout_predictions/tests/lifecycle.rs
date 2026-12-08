@@ -1,3 +1,5 @@
+#![allow(clippy::arithmetic_side_effects, clippy::panic, clippy::unwrap_used)]
+
 use anchor_lang::{AccountDeserialize, InstructionData, ToAccountMetas};
 use clout_predictions::{
     accounts, instruction, Config, CreateMarketArgs, Market, MarketState, Metric, Outcome,
@@ -74,6 +76,20 @@ fn send(
         &signers,
         svm.latest_blockhash(),
     ))
+}
+
+#[allow(clippy::result_large_err)]
+fn send_sponsored(
+    svm: &mut LiteSVM,
+    sponsor: &Keypair,
+    owner: &Keypair,
+    instruction: Instruction,
+) -> litesvm::types::TransactionResult {
+    if sponsor.pubkey() == owner.pubkey() {
+        send(svm, sponsor, &[], instruction)
+    } else {
+        send(svm, sponsor, &[owner], instruction)
+    }
 }
 
 fn assert_compute(meta: &TransactionMetadata, label: &str, upper_bound: u64) {
@@ -327,15 +343,7 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
     let resolver_token = Keypair::new().pubkey();
     let gatekeeper_token = Keypair::new().pubkey();
 
-    for signer in [
-        &admin,
-        &resolver,
-        &gatekeeper,
-        &creator,
-        &yes_user,
-        &no_user,
-        &outsider,
-    ] {
+    for signer in [&admin, &resolver, &gatekeeper, &creator, &outsider] {
         svm.airdrop(&signer.pubkey(), 10_000_000_000).unwrap();
     }
     set_upgrade_authority(&mut svm, admin.pubkey());
@@ -404,10 +412,10 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
         (&resolver, resolver_token, [13; 32], 10 * ONE_SKR),
         (&gatekeeper, gatekeeper_token, [14; 32], 10 * ONE_SKR),
     ] {
-        assert!(send(
+        assert!(send_sponsored(
             &mut svm,
+            &gatekeeper,
             predictor,
-            &[&gatekeeper],
             place_ix(
                 predictor.pubkey(),
                 gatekeeper.pubkey(),
@@ -433,14 +441,15 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
         10 * ONE_SKR,
     );
     missing_gatekeeper.accounts[2].is_signer = false;
-    assert!(send(&mut svm, &yes_user, &[], missing_gatekeeper).is_err());
+    assert!(send(&mut svm, &admin, &[&yes_user], missing_gatekeeper).is_err());
 
     let yes_identity = [1; 32];
     let no_identity = [2; 32];
-    let meta = send(
+    assert_eq!(svm.get_balance(&yes_user.pubkey()).unwrap_or(0), 0);
+    let meta = send_sponsored(
         &mut svm,
+        &gatekeeper,
         &yes_user,
-        &[&gatekeeper],
         place_ix(
             yes_user.pubkey(),
             gatekeeper.pubkey(),
@@ -454,10 +463,10 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
     )
     .unwrap();
     assert_compute(&meta, "place_prediction", 150_000);
-    send(
+    send_sponsored(
         &mut svm,
+        &gatekeeper,
         &no_user,
-        &[&gatekeeper],
         place_ix(
             no_user.pubkey(),
             gatekeeper.pubkey(),
@@ -470,15 +479,17 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
         ),
     )
     .unwrap();
+    assert_eq!(svm.get_balance(&yes_user.pubkey()).unwrap_or(0), 0);
+    assert_eq!(svm.get_balance(&no_user.pubkey()).unwrap_or(0), 0);
     assert_eq!(token_balance(&svm, &vault_pda(&market0)), 50 * ONE_SKR);
     let position: Position = anchor_account(&svm, &position_pda(&market0, &yes_identity));
     assert_eq!(position.owner, yes_user.pubkey());
     assert!(position.side == Side::Yes);
 
-    assert!(send(
+    assert!(send_sponsored(
         &mut svm,
+        &gatekeeper,
         &outsider,
-        &[&gatekeeper],
         place_ix(
             outsider.pubkey(),
             gatekeeper.pubkey(),
@@ -492,10 +503,10 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
     )
     .is_err());
     set_clock(&mut svm, 1_100);
-    assert!(send(
+    assert!(send_sponsored(
         &mut svm,
+        &gatekeeper,
         &outsider,
-        &[&gatekeeper],
         place_ix(
             outsider.pubkey(),
             gatekeeper.pubkey(),
@@ -544,27 +555,28 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
     let market: Market = anchor_account(&svm, &market0);
     assert!(market.state == MarketState::Finalized);
 
-    assert!(send(
+    assert!(send_sponsored(
         &mut svm,
+        &gatekeeper,
         &no_user,
-        &[],
         claim_ix(no_user.pubkey(), mint, market0, no_token, no_identity),
     )
     .is_err());
-    let meta = send(
+    let meta = send_sponsored(
         &mut svm,
+        &gatekeeper,
         &yes_user,
-        &[],
         claim_ix(yes_user.pubkey(), mint, market0, yes_token, yes_identity),
     )
     .unwrap();
+    assert_eq!(svm.get_balance(&yes_user.pubkey()).unwrap_or(0), 0);
     assert_compute(&meta, "claim", 100_000);
     assert_eq!(token_balance(&svm, &yes_token), 220 * ONE_SKR);
     assert_eq!(token_balance(&svm, &vault_pda(&market0)), 0);
-    assert!(send(
+    assert!(send_sponsored(
         &mut svm,
+        &gatekeeper,
         &yes_user,
-        &[],
         claim_ix(yes_user.pubkey(), mint, market0, yes_token, yes_identity),
     )
     .is_err());
@@ -584,10 +596,10 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
     )
     .unwrap();
     let void_identity = [5; 32];
-    send(
+    send_sponsored(
         &mut svm,
+        &gatekeeper,
         &yes_user,
-        &[&gatekeeper],
         place_ix(
             yes_user.pubkey(),
             gatekeeper.pubkey(),
@@ -635,10 +647,10 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
     let market: Market = anchor_account(&svm, &market1);
     assert!(market.state == MarketState::Void);
     let before_refund = token_balance(&svm, &yes_token);
-    send(
+    send_sponsored(
         &mut svm,
+        &gatekeeper,
         &yes_user,
-        &[],
         claim_ix(yes_user.pubkey(), mint, market1, yes_token, void_identity),
     )
     .unwrap();
@@ -662,10 +674,10 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
     )
     .unwrap();
     let timeout_identity = [7; 32];
-    send(
+    send_sponsored(
         &mut svm,
+        &gatekeeper,
         &no_user,
-        &[&gatekeeper],
         place_ix(
             no_user.pubkey(),
             gatekeeper.pubkey(),
@@ -697,10 +709,10 @@ fn prediction_lifecycle_enforces_identity_phases_settlement_and_liveness() {
     let market: Market = anchor_account(&svm, &market2);
     assert!(market.state == MarketState::Void);
     let before_refund = token_balance(&svm, &no_token);
-    send(
+    send_sponsored(
         &mut svm,
+        &gatekeeper,
         &no_user,
-        &[],
         claim_ix(no_user.pubkey(), mint, market2, no_token, timeout_identity),
     )
     .unwrap();

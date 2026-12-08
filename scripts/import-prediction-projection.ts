@@ -1,0 +1,55 @@
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { PredictionClient } from '@clout/predictions'
+import { PostgresRepository } from '../apps/api/src/postgres.js'
+import {
+  importPredictionProjection,
+  parsePredictionProjection,
+  verifyPredictionProjectionOnchain,
+} from '../apps/api/src/prediction-projection.js'
+
+function required(name: string) {
+  const value = process.env[name]?.trim()
+  if (!value) throw new Error(`${name} is required.`)
+  return value
+}
+
+const secrets = new Set<string>()
+function safeMessage(error: unknown) {
+  let message = error instanceof Error ? error.message : 'Prediction projection import failed.'
+  for (const secret of secrets) message = message.replaceAll(secret, '[redacted]')
+  return message
+}
+
+async function main() {
+  const flags = process.argv.slice(2)
+  if (flags.length !== 1 || !['--dry-run', '--verify', '--apply'].includes(flags[0]))
+    throw new Error('Use exactly one of --dry-run, --verify or --apply.')
+  const mode = flags[0].slice(2) as 'dry-run' | 'verify' | 'apply'
+  const rpcUrl = required('SOLANA_DEVNET_RPC_URL')
+  const databaseUrl = required('DATABASE_URL')
+  secrets.add(rpcUrl)
+  secrets.add(databaseUrl)
+  const projectionPath = resolve('.tooling/devnet/predictions/db-projection.json')
+  const client = new PredictionClient({
+    cluster: 'devnet',
+    rpcUrl,
+    skrMint: required('SKR_DEVNET_MINT'),
+    programId: required('PREDICTION_PROGRAM_ID'),
+    rpcTimeoutMs: 15_000,
+  })
+  const repository = new PostgresRepository(databaseUrl)
+  try {
+    const projection = parsePredictionProjection(JSON.parse(await readFile(projectionPath, 'utf8')))
+    await verifyPredictionProjectionOnchain(projection, client)
+    const result = await importPredictionProjection(projection, repository, mode)
+    console.log(JSON.stringify({ ok: true, readOnly: mode !== 'apply', ...result, projectionPath }))
+  } finally {
+    await repository.close()
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(safeMessage(error))
+  process.exitCode = 1
+})

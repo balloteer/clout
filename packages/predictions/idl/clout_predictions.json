@@ -516,6 +516,7 @@
         },
         {
           "name": "gatekeeper",
+          "writable": true,
           "signer": true,
           "relations": [
             "config"

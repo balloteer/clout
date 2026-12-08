@@ -2,11 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Keypair } from '@solana/web3.js'
 import { MINT_SIZE, TOKEN_PROGRAM_ID } from '@solana/spl-token'
-import {
-  ACCOUNT_DISCRIMINATORS,
-  PredictionClient,
-  PredictionCodecError,
-} from '../src/index.js'
+import { ACCOUNT_DISCRIMINATORS, PredictionClient, PredictionCodecError } from '../src/index.js'
 
 function client(timeout = 15_000) {
   return new PredictionClient({
@@ -43,15 +39,47 @@ test('failed genesis verification is not cached', async () => {
   assert.equal(calls, 2)
 })
 
+test('mutable config market counter is fetched again for sequential market creation', async () => {
+  const subject = client()
+  subject.connection.getGenesisHash = async () => 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
+  const admin = Keypair.generate().publicKey
+  const resolver = Keypair.generate().publicKey
+  const gatekeeper = Keypair.generate().publicKey
+  let counter = 0n
+  let calls = 0
+  subject.connection.getAccountInfo = async () => {
+    calls += 1
+    const value = Buffer.alloc(8)
+    value.writeBigUInt64LE(counter++)
+    return {
+      data: Buffer.concat([
+        ACCOUNT_DISCRIMINATORS.config,
+        admin.toBuffer(),
+        resolver.toBuffer(),
+        gatekeeper.toBuffer(),
+        subject.skrMint.toBuffer(),
+        TOKEN_PROGRAM_ID.toBuffer(),
+        value,
+        Buffer.from([255]),
+      ]),
+      executable: false,
+      lamports: 1,
+      owner: subject.programId,
+      rentEpoch: 0,
+    }
+  }
+  assert.equal((await subject.readConfig('finalized')).marketCounter, '0')
+  assert.equal((await subject.readConfig('finalized')).marketCounter, '1')
+  assert.equal(calls, 2)
+})
+
 test('RPC fetches abort at the configured deadline', async () => {
   const originalFetch = globalThis.fetch
   globalThis.fetch = ((_input: unknown, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener(
-        'abort',
-        () => reject(new DOMException('aborted', 'AbortError')),
-        { once: true },
-      )
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {
+        once: true,
+      })
     })) as typeof fetch
   try {
     const subject = client(10)
