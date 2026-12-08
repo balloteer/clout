@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -80,6 +81,7 @@ export function Feed({
   const list = filterFeedPosts(feedPosts, filter, following, Object.keys(predictions))
   const [muted, setMuted] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
+  const [detailsPost, setDetailsPost] = useState<Post | null>(null)
   const pager = useRef<PostPagerHandle>(null)
   const lastScrolledId = useRef(activePostId)
   const lastScrolledIndex = useRef<number | undefined>(undefined)
@@ -110,6 +112,7 @@ export function Feed({
     const id = list[nextIndex]?.id
     if (id) lastScrolledIndex.current = nextIndex
     if (id && id !== lastScrolledId.current) {
+      setDetailsPost(null)
       lastScrolledId.current = id
       onPostChange(id)
     }
@@ -167,6 +170,7 @@ export function Feed({
                   height={frameHeight}
                   muted={muted}
                   obscured={feedObscured}
+                  onShowDetails={() => setDetailsPost(item)}
                 />
               )}
             />
@@ -215,7 +219,10 @@ export function Feed({
                   accessibilityRole="tab"
                   accessibilityState={{ selected: filter === item }}
                   aria-selected={filter === item}
-                  onPress={() => onFilterChange(item)}
+                  onPress={() => {
+                    setDetailsPost(null)
+                    onFilterChange(item)
+                  }}
                   style={s.tab}
                 >
                   <Txt numberOfLines={1} style={[s.tabText, filter === item && { color: c.cream }]}>
@@ -246,6 +253,16 @@ export function Feed({
               <Icon name={muted ? 'volume-mute-outline' : 'volume-high-outline'} size={21} />
             </Pressable>
           )}
+          {detailsPost && (
+            <PostDetailsOverlay
+              post={detailsPost}
+              onClose={() => setDetailsPost(null)}
+              onPost={(post) => {
+                setDetailsPost(null)
+                onPostChange(post.id)
+              }}
+            />
+          )}
         </View>
       )}
       {refreshing && (
@@ -272,6 +289,7 @@ function PostPage({
   height,
   muted,
   obscured,
+  onShowDetails,
 }: {
   post: Post
   active: boolean
@@ -280,10 +298,10 @@ function PostPage({
   height: number
   muted: boolean
   obscured: boolean
+  onShowDetails: () => void
 }) {
   const [paused, setPaused] = useState(false)
   const [speeding, setSpeeding] = useState(false)
-  const [showingDetails, setShowingDetails] = useState(false)
   const [status, setStatus] = useState<PlaybackStatus>('loading')
   const [retry, setRetry] = useState(0)
   const playRequest = useRef<(() => void) | null>(null)
@@ -335,12 +353,11 @@ function PostPage({
           if (!active || obscured || paused || status !== 'readyToPlay') return
           longPressed.current = true
           const region = feedHoldRegion(nativeEvent.locationX, width)
-          if (region === 'details') setShowingDetails(true)
+          if (region === 'details') onShowDetails()
           else setSpeeding(true)
         }}
         onPressOut={() => {
           setSpeeding(false)
-          setShowingDetails(false)
         }}
         onPress={() => {
           if (longPressed.current) {
@@ -368,27 +385,6 @@ function PostPage({
         locations={[0, 0.18, 0.76, 1]}
         style={[StyleSheet.absoluteFill, { pointerEvents: 'none' }]}
       />
-      {showingDetails && active && !obscured && (
-        <View pointerEvents="none" style={s.detailsCard}>
-          <View style={s.detailsCreator}>
-            <Avatar letter={post.avatar} color={post.color} size={34} />
-            <View style={{ flex: 1 }}>
-              <Txt numberOfLines={1} style={s.detailsCreatorName}>
-                {post.creator}
-              </Txt>
-              {post.source && (
-                <Txt numberOfLines={1} style={s.detailsSource}>
-                  @{post.source.handle} · {sourcePlatform(post.source.url)}
-                </Txt>
-              )}
-            </View>
-          </View>
-          <Txt numberOfLines={6} style={s.detailsCaption}>
-            {post.caption}
-          </Txt>
-          <Txt style={s.detailsHint}>Release to close</Txt>
-        </View>
-      )}
       {active && (paused || status === 'loading' || status === 'error' || status === 'autoplayBlocked') && (
         <View pointerEvents="none" style={s.play}>
           <View style={s.playCircle}>
@@ -411,6 +407,180 @@ function PostPage({
       )}
     </View>
   )
+}
+
+function PostDetailsOverlay({
+  post,
+  onClose,
+  onPost,
+}: {
+  post: Post
+  onClose: () => void
+  onPost: (post: Post) => void
+}) {
+  const { following, posts, toggleFollow, notify } = useApp()
+  const [profileOpen, setProfileOpen] = useState(false)
+  const creatorPosts = posts.filter((item) => item.creator === post.creator)
+  const creatorLikes = creatorPosts.reduce((total, item) => total + item.likes, 0)
+  const followsCreator = following.includes(post.creator)
+  return (
+    <View accessibilityViewIsModal style={s.detailsOverlay}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close post details"
+        onPress={onClose}
+        style={StyleSheet.absoluteFill}
+      />
+      <Pressable accessibilityRole="none" onPress={() => {}} style={s.detailsCard}>
+        {profileOpen ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to post details"
+              onPress={() => setProfileOpen(false)}
+              style={s.detailsBack}
+            >
+              <Icon name="arrow-back" size={18} />
+              <Txt style={s.detailsBackText}>Post details</Txt>
+            </Pressable>
+            <View style={s.profileHero}>
+              <Avatar letter={post.avatar} color={post.color} size={62} />
+              <Txt style={s.profileName}>{post.creator}</Txt>
+              <Txt style={s.profileTag}>{post.tag} creator</Txt>
+            </View>
+            <View style={s.profileStats}>
+              <ProfileStat value={`${creatorPosts.length}`} label="Posts" />
+              <ProfileStat value={formatCount(creatorLikes)} label="Likes" />
+              <ProfileStat
+                value={formatCount(creatorPosts.reduce((total, item) => total + item.backers, 0))}
+                label="Backers"
+              />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${followsCreator ? 'Unfollow' : 'Follow'} ${post.creator}`}
+              onPress={() => toggleFollow(post.creator)}
+              style={[s.profileFollow, followsCreator && s.profileFollowing]}
+            >
+              <Txt style={[s.profileFollowText, followsCreator && { color: c.cream }]}>
+                {followsCreator ? 'Following' : 'Follow'}
+              </Txt>
+            </Pressable>
+            <View style={s.profileGrid}>
+              {creatorPosts.slice(0, 3).map((item) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Watch ${item.caption}`}
+                  onPress={() => onPost(item)}
+                  style={s.profilePost}
+                >
+                  <Image
+                    source={imageSource(item.poster)}
+                    resizeMode="cover"
+                    style={StyleSheet.absoluteFill}
+                  />
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : (
+          <>
+            <Txt style={s.detailsTitle}>Post details</Txt>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${post.creator} profile`}
+              onPress={() => setProfileOpen(true)}
+              style={s.detailsCreator}
+            >
+              <Avatar letter={post.avatar} color={post.color} size={42} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Txt numberOfLines={1} style={s.detailsCreatorName}>
+                  {post.creator}
+                </Txt>
+                <Txt numberOfLines={1} style={s.detailsSource}>
+                  View creator profile
+                </Txt>
+              </View>
+              <Icon name="chevron-forward" size={19} color={c.muted} />
+            </Pressable>
+            <ScrollView style={s.detailsScroll} showsVerticalScrollIndicator={false}>
+              <Txt style={s.detailsCaption}>{post.caption}</Txt>
+              <View style={s.detailsRows}>
+                <DetailRow
+                  icon="calendar-outline"
+                  label="Posted"
+                  value={formatPostedDate(post.source?.publishedAt)}
+                />
+                <DetailRow
+                  icon="musical-notes"
+                  label="Audio"
+                  value={post.sample ? 'Licensed sample audio' : 'Original audio'}
+                />
+                <DetailRow
+                  icon="globe-outline"
+                  label="Source"
+                  value={
+                    post.source ? `${sourcePlatform(post.source.url)} · @${post.source.handle}` : 'Clout'
+                  }
+                />
+                <DetailRow icon="pricetag-outline" label="Category" value={post.tag} />
+                <DetailRow icon="time-outline" label="Duration" value={post.duration} />
+              </View>
+              <View style={s.detailsEngagement}>
+                <ProfileStat value={post.views} label="Views" />
+                <ProfileStat value={formatCount(post.likes)} label="Likes" />
+                <ProfileStat value={formatCount(post.comments)} label="Comments" />
+              </View>
+              {post.source && (
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel={`Open original post by ${post.source.handle}`}
+                  onPress={() =>
+                    void Linking.openURL(post.source!.url).catch(() =>
+                      notify('Could not open the original post.'),
+                    )
+                  }
+                  style={s.detailsOriginal}
+                >
+                  <Icon name="open-outline" size={17} color={c.ink} />
+                  <Txt style={s.detailsOriginalText}>Open original post</Txt>
+                </Pressable>
+              )}
+            </ScrollView>
+          </>
+        )}
+      </Pressable>
+    </View>
+  )
+}
+
+function DetailRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
+  return (
+    <View style={s.detailsRow}>
+      <Icon name={icon} size={17} color={c.muted} />
+      <Txt style={s.detailsRowLabel}>{label}</Txt>
+      <Txt numberOfLines={2} style={s.detailsRowValue}>
+        {value}
+      </Txt>
+    </View>
+  )
+}
+
+function ProfileStat({ value, label }: { value: string; label: string }) {
+  return (
+    <View style={s.profileStat}>
+      <Txt style={s.profileStatValue}>{value}</Txt>
+      <Txt style={s.profileStatLabel}>{label}</Txt>
+    </View>
+  )
+}
+
+function formatPostedDate(value?: string) {
+  if (!value) return 'Clout preview'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 function PostOverlay({
@@ -603,24 +773,98 @@ const s = StyleSheet.create({
     backgroundColor: c.lime,
   },
   speedBadgeText: { color: c.ink, fontSize: 12, fontWeight: '900' },
-  detailsCard: {
+  detailsOverlay: {
     position: 'absolute',
-    left: '9%',
-    right: '9%',
-    top: '34%',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: 18,
-    gap: 10,
-    backgroundColor: 'rgba(21,18,28,.86)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,.14)',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+    backgroundColor: 'rgba(0,0,0,.58)',
   },
-  detailsCreator: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  detailsCard: {
+    width: '100%',
+    maxWidth: 390,
+    maxHeight: '72%',
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    borderRadius: 22,
+    gap: 14,
+    backgroundColor: 'rgba(21,18,28,.97)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,.18)',
+  },
+  detailsTitle: { color: c.cream, fontSize: 18, lineHeight: 23, fontWeight: '900' },
+  detailsCreator: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: c.line,
+  },
   detailsCreatorName: { color: c.cream, fontSize: 15, lineHeight: 19, fontWeight: '900' },
   detailsSource: { color: c.muted, fontSize: 11, lineHeight: 15, fontWeight: '700' },
-  detailsCaption: { color: c.cream, fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  detailsHint: { color: c.lime, fontSize: 10, lineHeight: 14, fontWeight: '800', textAlign: 'center' },
+  detailsScroll: { flexShrink: 1 },
+  detailsCaption: { color: c.cream, fontSize: 15, lineHeight: 22, fontWeight: '600', marginBottom: 16 },
+  detailsRows: { gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: c.line },
+  detailsRow: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  detailsRowLabel: { width: 62, color: c.muted, fontSize: 11, lineHeight: 16, fontWeight: '700' },
+  detailsRowValue: {
+    flex: 1,
+    color: c.cream,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '700',
+    textAlign: 'right',
+  },
+  detailsEngagement: {
+    flexDirection: 'row',
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: c.line,
+  },
+  detailsOriginal: {
+    minHeight: 48,
+    marginTop: 2,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: c.lime,
+  },
+  detailsOriginalText: { color: c.ink, fontSize: 13, lineHeight: 18, fontWeight: '900' },
+  detailsBack: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' },
+  detailsBackText: { color: c.cream, fontSize: 12, lineHeight: 17, fontWeight: '800' },
+  profileHero: { alignItems: 'center', gap: 4 },
+  profileName: { color: c.cream, fontSize: 21, lineHeight: 27, fontWeight: '900', marginTop: 4 },
+  profileTag: { color: c.muted, fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  profileStats: { flexDirection: 'row', paddingVertical: 8 },
+  profileStat: { flex: 1, alignItems: 'center', gap: 1 },
+  profileStatValue: { color: c.cream, fontSize: 15, lineHeight: 20, fontWeight: '900' },
+  profileStatLabel: { color: c.muted, fontSize: 10, lineHeight: 14, fontWeight: '700' },
+  profileFollow: {
+    minHeight: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: c.lime,
+  },
+  profileFollowing: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.line },
+  profileFollowText: { color: c.ink, fontSize: 13, lineHeight: 18, fontWeight: '900' },
+  profileGrid: { flexDirection: 'row', gap: 7 },
+  profilePost: {
+    flex: 1,
+    aspectRatio: 0.72,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: c.surface,
+  },
   stage: { backgroundColor: c.surface, borderRadius: 22, overflow: 'hidden' },
   tabs: {
     position: 'absolute',
