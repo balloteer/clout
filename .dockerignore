@@ -31,6 +31,11 @@ packages/markets/*
 !packages/markets/package.json
 !packages/markets/src/
 !packages/markets/src/**
+!packages/predictions/
+packages/predictions/*
+!packages/predictions/package.json
+!packages/predictions/src/
+!packages/predictions/src/**
 !packages/shared/
 packages/shared/*
 !packages/shared/package.json

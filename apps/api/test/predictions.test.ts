@@ -5,6 +5,7 @@ import { Keypair } from '@solana/web3.js'
 import { createApp } from '../src/app.js'
 import { MemoryRepository } from '../src/memory.js'
 import { buildPredictionEvidence } from '../src/prediction-evidence.js'
+import { predictionKeypair } from '../src/prediction-adapter.js'
 import {
   PredictionService,
   seekerIdentityHash,
@@ -18,6 +19,14 @@ const caller = Keypair.generate().publicKey.toBase58()
 const mint = Keypair.generate().publicKey.toBase58()
 const eligibleWallet = Keypair.generate().publicKey.toBase58()
 const eligibleMint = Keypair.generate().publicKey.toBase58()
+
+test('prediction signer decoding preserves the keypair after clearing the decode buffer', () => {
+  const expected = Keypair.generate()
+  const decoded = predictionKeypair(Buffer.from(expected.secretKey).toString('base64'), 'TEST_SIGNER')
+  assert.equal(decoded.publicKey.toBase58(), expected.publicKey.toBase58())
+  assert.deepEqual(decoded.secretKey, expected.secretKey)
+  assert.throws(() => predictionKeypair('not-base64', 'TEST_SIGNER'), /canonical base64/)
+})
 
 const market = (patch: Partial<PredictionMarket> = {}): PredictionMarket => ({
   id: 'call-1',

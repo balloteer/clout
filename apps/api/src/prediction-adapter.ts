@@ -5,7 +5,7 @@ import {
   type PredictionReconciliation as ChainReconciliation,
   type PredictionTransactionEnvelope as ChainEnvelope,
 } from '@clout/predictions'
-import type { Keypair } from '@solana/web3.js'
+import { Keypair } from '@solana/web3.js'
 import type {
   IndexedEvent,
   PredictionEvidence,
@@ -22,6 +22,17 @@ import {
 } from './prediction-service.js'
 
 const ZERO_HASH = '0'.repeat(64)
+
+export function predictionKeypair(encoded: string, name: string) {
+  const bytes = Buffer.from(encoded, 'base64')
+  if (bytes.length !== 64 || bytes.toString('base64') !== encoded)
+    throw new Error(`${name} must be a canonical base64 Solana keypair.`)
+  try {
+    return Keypair.fromSecretKey(Uint8Array.from(bytes))
+  } finally {
+    bytes.fill(0)
+  }
+}
 
 const isoFromSeconds = (value: string, name: string) => {
   const seconds = BigInt(value)

@@ -1,5 +1,5 @@
 import { createMarketService, createMockSkrFaucetAdapter, type TradeQuote } from '@clout/markets'
-import { Keypair, Connection } from '@solana/web3.js'
+import { Connection } from '@solana/web3.js'
 import { PredictionClient } from '@clout/predictions'
 import { createApp } from './app.js'
 import { MemoryRepository } from './memory.js'
@@ -19,7 +19,7 @@ import { resolveAllowedOrigins, resolveOrigin, resolveTrustProxyHops } from './r
 import { SkrIdentityResolver } from './identity.js'
 import { MainnetSeekerVerifier } from './seeker.js'
 import { PredictionService } from './prediction-service.js'
-import { SolanaPredictionAdapter } from './prediction-adapter.js'
+import { predictionKeypair, SolanaPredictionAdapter } from './prediction-adapter.js'
 
 const env = process.env
 const connected = env.CLOUT_MODE === 'connected'
@@ -133,14 +133,7 @@ const seeker = mainnetIdentityRpc ? new MainnetSeekerVerifier(mainnetIdentityRpc
 const predictionSecret = (name: string) => {
   const encoded = env[name]
   if (!encoded) throw new Error(`${name} is required when predictions are enabled.`)
-  const bytes = Buffer.from(encoded, 'base64')
-  if (bytes.length !== 64 || bytes.toString('base64') !== encoded)
-    throw new Error(`${name} must be a canonical base64 Solana keypair.`)
-  try {
-    return Keypair.fromSecretKey(bytes)
-  } finally {
-    bytes.fill(0)
-  }
+  return predictionKeypair(encoded, name)
 }
 let predictions: PredictionService | undefined
 if (env.PREDICTIONS_ENABLED === 'true') {
