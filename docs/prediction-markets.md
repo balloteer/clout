@@ -1,6 +1,6 @@
 # Clout Predictions
 
-Clout adds one featured binary prediction to selected feed posts. The product wedge is a consumer prediction market embedded directly in a short-video feed: watch a post, call YES or NO with devnet SKR, follow the crowd split, then claim the payout after resolution.
+Clout adds one binary prediction to every active feed post. The product wedge is a consumer prediction market embedded directly in a short-video feed: watch a post, call YES or NO with devnet SKR, follow the crowd split, then claim the payout after resolution.
 
 All value transfers and program state live on Solana devnet. The only mainnet operation is a read-only Seeker Genesis Token check used to bind a wallet session to one physical Seeker identity.
 
@@ -137,7 +137,7 @@ Feed post DTOs include a compact prediction summary. The API stores each server-
 
 ## Demo state
 
-The submission build should show at least three real devnet markets:
+The submission build includes 59 real devnet markets, one for every active feed post. The first three preserved markets demonstrate:
 
 - an open Momentum market with both sides funded;
 - an observing Like Magnet or Backer Breakout market;
