@@ -36,6 +36,9 @@ packages/predictions/*
 !packages/predictions/package.json
 !packages/predictions/src/
 !packages/predictions/src/**
+!packages/predictions/scripts/
+packages/predictions/scripts/*
+!packages/predictions/scripts/bootstrap-plan.ts
 !packages/shared/
 packages/shared/*
 !packages/shared/package.json

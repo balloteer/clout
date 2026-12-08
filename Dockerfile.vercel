@@ -28,6 +28,7 @@ COPY apps/mobile/assets/media apps/mobile/assets/media
 COPY apps/mobile/src/lib/curated-content.json apps/mobile/src/lib/curated-content.json
 COPY packages/markets/src packages/markets/src
 COPY packages/predictions/src packages/predictions/src
+COPY packages/predictions/scripts/bootstrap-plan.ts packages/predictions/scripts/bootstrap-plan.ts
 COPY packages/shared/src packages/shared/src
 COPY scripts/db-tls.mjs scripts/db-tls.mjs
 COPY supabase/certs/prod-ca-2021.crt supabase/certs/prod-ca-2021.crt
